@@ -12,6 +12,9 @@ OIDC_CLAIMS_MIGRATION = (
     ROOT / "supabase/migrations/20261126122909_nipto_oidc_custom_claims_provisioning.sql"
 )
 PUSH_MIGRATION = ROOT / "supabase/migrations/20261126132328_nipto_push_delivery.sql"
+PUSH_CONVERSATION_MIGRATION = (
+    ROOT / "supabase/migrations/20261128180000_nipto_push_message_conversation_id.sql"
+)
 MESSAGE_RPC_HARDENING = (
     ROOT / "supabase/migrations/20261126132330_nipto_message_rpc_search_path.sql"
 )
@@ -30,6 +33,19 @@ FOLLOW_REQUEST_HELPER = (
 STORAGE_HELPER_GRANTS = (
     ROOT / "supabase/migrations/20261128170000_nipto_restore_storage_policy_helper_execute.sql"
 )
+FEEDBACK_MIGRATION = (
+    ROOT / "supabase/migrations/20261128190000_nipto_feedback_privacy_appeals_retention.sql"
+)
+FEEDBACK_SELECT_HARDENING = (
+    ROOT / "supabase/migrations/20261128191000_nipto_feedback_least_privilege_select.sql"
+)
+FEEDBACK_APPEAL_STATUS_SYNC = (
+    ROOT / "supabase/migrations/20261128192000_nipto_feedback_appeal_status_sync.sql"
+)
+PRIVACY_FUNCTION = ROOT / "supabase/functions/nipto-privacy/index.ts"
+CREDENTIAL_SETUP_SCRIPT = ROOT / "scripts/setup_nipto_credentials.py"
+RELEASE_SIGNING_SCRIPT = ROOT / "scripts/configure_android_release_signing.py"
+RELEASE_SIGNING_DOC = ROOT / "docs/RELEASE_SIGNING.md"
 OIDC_DEPLOYMENT_DOC = ROOT / "docs/NIPTO_OIDC_DEPLOYMENT.md"
 NOTIFICATIONS_SCREEN = APP_ROOT / "lib/screens/notifications_screen.dart"
 LAUNCHER_CONFIG = APP_ROOT / "flutter_launcher_icons.yaml"
@@ -52,6 +68,9 @@ class NiptoProductionReadinessTests(unittest.TestCase):
         cls.hardening_sql = HARDENING_MIGRATION.read_text(encoding="utf-8")
         cls.oidc_claims_sql = OIDC_CLAIMS_MIGRATION.read_text(encoding="utf-8")
         cls.push_sql = PUSH_MIGRATION.read_text(encoding="utf-8")
+        cls.push_conversation_sql = PUSH_CONVERSATION_MIGRATION.read_text(
+            encoding="utf-8"
+        )
         cls.message_rpc_hardening_sql = MESSAGE_RPC_HARDENING.read_text(encoding="utf-8")
         cls.message_mutation_gate_sql = MESSAGE_MUTATION_GATE.read_text(encoding="utf-8")
         cls.policy_helper_grants_sql = POLICY_HELPER_GRANTS.read_text(encoding="utf-8")
@@ -64,6 +83,19 @@ class NiptoProductionReadinessTests(unittest.TestCase):
         cls.storage_helper_grants_sql = STORAGE_HELPER_GRANTS.read_text(
             encoding="utf-8"
         )
+        cls.feedback_sql = FEEDBACK_MIGRATION.read_text(encoding="utf-8")
+        cls.feedback_select_sql = FEEDBACK_SELECT_HARDENING.read_text(
+            encoding="utf-8"
+        )
+        cls.feedback_appeal_sync_sql = FEEDBACK_APPEAL_STATUS_SYNC.read_text(
+            encoding="utf-8"
+        )
+        cls.privacy_function = PRIVACY_FUNCTION.read_text(encoding="utf-8")
+        cls.credential_setup = CREDENTIAL_SETUP_SCRIPT.read_text(encoding="utf-8")
+        cls.release_signing_script = RELEASE_SIGNING_SCRIPT.read_text(
+            encoding="utf-8"
+        )
+        cls.release_signing_doc = RELEASE_SIGNING_DOC.read_text(encoding="utf-8")
         cls.oidc_deployment_doc = OIDC_DEPLOYMENT_DOC.read_text(encoding="utf-8")
         cls.notifications_source = NOTIFICATIONS_SCREEN.read_text(encoding="utf-8")
         cls.lib_sources = {
@@ -422,6 +454,100 @@ class NiptoProductionReadinessTests(unittest.TestCase):
         self.assertIn("pushDataForJob", self.push_helpers)
         self.assertNotIn("sdp", self.push_helpers)
         self.assertNotIn("candidate", self.push_helpers)
+
+    def test_chat_rows_open_by_conversation_id_and_expose_call_actions(self):
+        chats = (APP_ROOT / "lib/screens/chats_screen.dart").read_text(
+            encoding="utf-8"
+        )
+        connections = (APP_ROOT / "lib/screens/connections_screen.dart").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("conversationId: chat.id", chats)
+        self.assertIn("enableCalls: chat.isDirect", chats)
+        self.assertIn("_startChatCall(chat)", chats)
+        self.assertIn("NiptoChatRowActions", chats)
+        self.assertIn("create_or_get_direct_conversation", connections)
+        self.assertIn("callMediaType: 'audio'", connections)
+        self.assertIn("NiptoConnectionActions", connections)
+
+    def test_message_push_routes_by_conversation_id_not_message_id(self):
+        self.assertIn(
+            "v_conversation_id text := coalesce(new.payload ->> 'conversation_id', '')",
+            self.push_conversation_sql,
+        )
+        self.assertIn("jsonb_build_object('conversation_id', v_conversation_id)", self.push_conversation_sql)
+        push_service = (APP_ROOT / "lib/services/nipto_push_service.dart").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("String? get targetConversationId => conversationId;", push_service)
+        self.assertNotIn("return conversationId ?? entityId;", push_service)
+
+    def test_feedback_workflow_is_private_appealable_and_retained(self):
+        for fragment in (
+            "revoke select (staff_note, reviewed_by) on public.user_feedback from authenticated",
+            "grant insert (app_version) on public.user_feedback to authenticated",
+            "create or replace function public.submit_feedback_appeal(",
+            "create or replace function public.staff_review_feedback_appeal(",
+            "interval '30 days'",
+            "public.nipto_feedback_retention_cleanup()",
+            "interval '365 days'",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, self.feedback_sql)
+        feedback_screen = (APP_ROOT / "lib/screens/feedback_screen.dart").read_text(
+            encoding="utf-8"
+        )
+        staff_console = (
+            APP_ROOT / "lib/screens/staff_console_screen.dart"
+        ).read_text(encoding="utf-8")
+        self.assertIn("'app_version': _appVersion", feedback_screen)
+        self.assertIn("submit_feedback_appeal", feedback_screen)
+        self.assertIn("staff_review_feedback_appeal", staff_console)
+
+    def test_feedback_client_select_is_column_scoped(self):
+        self.assertIn(
+            "revoke select on public.user_feedback from authenticated",
+            self.feedback_select_sql,
+        )
+        self.assertIn("grant select (", self.feedback_select_sql)
+        grant_block = self.feedback_select_sql.split("grant select (", 1)[1].split(
+            ")", 1
+        )[0]
+        self.assertNotIn("staff_note", grant_block)
+        self.assertNotIn("reviewed_by", grant_block)
+        self.assertIn("appeal_status", grant_block)
+
+    def test_rejected_appeal_status_matches_user_notification(self):
+        status_expression = (
+            "case when p_decision = 'accepted' then 'reviewing' else 'closed' end"
+        )
+        self.assertEqual(self.feedback_appeal_sync_sql.count(status_expression), 2)
+        self.assertIn(
+            "grant execute on function public.staff_review_feedback_appeal(uuid, text, text) to authenticated",
+            self.feedback_appeal_sync_sql,
+        )
+
+    def test_privacy_worker_fails_closed_without_secret(self):
+        self.assertIn(
+            'throw new ApiError("Worker secret is not configured", 503, "unconfigured")',
+            self.privacy_function,
+        )
+        self.assertIn('"nipto_feedback_retention_cleanup"', self.privacy_function)
+        self.assertIn("retainedFeedback,", self.privacy_function)
+
+    def test_credential_check_fails_closed_on_missing_remote_secrets(self):
+        self.assertIn('print("Credential check failed; release is not ready.")', self.credential_setup)
+        self.assertIn("return 1", self.credential_setup)
+        self.assertIn("Credential check passed.", self.credential_setup)
+
+    def test_release_signing_scaffolding_never_builds_or_commits_secrets(self):
+        self.assertIn("NIPTO_RELEASE_KEYSTORE", self.release_signing_script)
+        self.assertIn("NIPTO_RELEASE_STORE_PASSWORD", self.release_signing_script)
+        self.assertIn("KEY_PROPERTIES.write_text", self.release_signing_script)
+        self.assertNotIn("flutter build", self.release_signing_script)
+        self.assertIn("outside the repository", self.release_signing_doc)
+        self.assertIn("No APK/AAB is built", self.release_signing_doc)
+        self.assertIn("build appbundle --release", self.release_signing_doc)
 
     def test_new_edge_functions_are_configured(self):
         for function in ("nipto-push-dispatch", "nipto-media", "nipto-privacy"):
