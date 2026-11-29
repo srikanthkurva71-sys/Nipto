@@ -59,7 +59,7 @@ Client roles receive column-scoped write grants in addition to RLS:
 - Post and Short creators can edit captions and visibility, but cannot change ownership, media object paths or moderation state.
 - Statuses are immutable after creation; owners can delete them.
 - Message updates cannot change sender, conversation, message type or media path.
-- Feedback clients can submit and read their own records but cannot change workflow status or delete submissions.
+- Feedback clients can submit their own records with a real `app_version`, read an explicit safe-column allowlist, and submit one bounded appeal through `submit_feedback_appeal()`. Internal `staff_note` and `reviewed_by` are not client-selectable; normal workflow status and appeal decisions remain staff-controlled.
 - Report clients can submit and read their own reports but cannot alter report ownership or contents later.
 
 These grants prevent a valid row owner from changing server-controlled metadata merely because an RLS policy permits access to that row.

@@ -45,13 +45,16 @@ void main() {
       expect(result.conversationId, 'conversation-1');
     });
 
-    test('message tap with entity-only id also opens the conversation', () {
-      final result = resolver.resolveTap(
-        tap(notificationType: 'message', entityId: 'conversation-2'),
-      );
-      expect(result.kind, NiptoPushDestinationKind.conversation);
-      expect(result.conversationId, 'conversation-2');
-    });
+    test(
+      'message tap with only a message entity id falls back to the inbox',
+      () {
+        final result = resolver.resolveTap(
+          tap(notificationType: 'message', entityId: 'message-2'),
+        );
+        expect(result.kind, NiptoPushDestinationKind.notifications);
+        expect(result.conversationId, isNull);
+      },
+    );
 
     test('incoming call tap opens the call screen', () {
       final result = resolver.resolveTap(

@@ -4,6 +4,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/nipto_session_manager.dart';
 
 import '../theme/nipto_theme.dart';
+import '../widgets/nipto_connection_actions.dart';
+import 'call_screen.dart';
+import 'conversation_screen.dart';
 
 class ConnectionsScreen extends StatefulWidget {
   const ConnectionsScreen({super.key, required this.direction});
@@ -17,6 +20,7 @@ class ConnectionsScreen extends StatefulWidget {
 class _ConnectionsScreenState extends State<ConnectionsScreen> {
   late Future<List<Map<String, dynamic>>> _connections;
   bool _busy = false;
+  bool _openingChat = false;
 
   SupabaseClient get _client => Supabase.instance.client;
 
@@ -62,6 +66,79 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openConnection(
+    Map<String, dynamic> profile, {
+    String? callMediaType,
+  }) async {
+    if (_openingChat) return;
+    final otherUserId = profile['user_id'] as String?;
+    if (otherUserId == null) return;
+    setState(() => _openingChat = true);
+    try {
+      final conversationId =
+          await _client.rpc(
+                'create_or_get_direct_conversation',
+                params: {'p_other_user': otherUserId},
+              )
+              as String;
+      final name = profile['display_name'] as String? ?? 'Nipto member';
+      final handle = '@' + (profile['nipto_id'] as String? ?? 'member');
+
+      if (callMediaType == null) {
+        if (!mounted) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ConversationScreen(
+              conversationId: conversationId,
+              title: name,
+              subtitle: handle,
+            ),
+          ),
+        );
+        return;
+      }
+
+      final result = await _client.rpc(
+        'start_nipto_call',
+        params: {
+          'p_conversation_id': conversationId,
+          'p_media_type': callMediaType,
+        },
+      );
+      final rows = List<Map<String, dynamic>>.from(result as List);
+      if (rows.isEmpty) throw StateError('Call could not be started.');
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => CallScreen(
+            callId: rows.first['call_id'] as String,
+            mediaType: callMediaType,
+            isCaller: true,
+            peerTitle: name,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final text = error.toString().toLowerCase();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            callMediaType == null
+                ? 'This conversation cannot be started.'
+                : text.contains('already active')
+                ? 'A call is already active with this member.'
+                : text.contains('permission')
+                ? 'Call permission is unavailable.'
+                : 'Could not start this call. Try again from the conversation.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _openingChat = false);
     }
   }
 
@@ -155,15 +232,14 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                     '@$handle',
                     style: const TextStyle(color: NiptoColors.muted),
                   ),
-                  trailing: isFollowers
-                      ? const Icon(
-                          Icons.person_outline_rounded,
-                          color: NiptoColors.muted,
-                        )
-                      : TextButton(
-                          onPressed: _busy ? null : () => _unfollow(profile),
-                          child: const Text('Following'),
-                        ),
+                  trailing: NiptoConnectionActions(
+                    handle: handle,
+                    busy: _openingChat || _busy,
+                    onMessage: () => _openConnection(profile),
+                    onCall: () =>
+                        _openConnection(profile, callMediaType: 'audio'),
+                    onUnfollow: isFollowers ? null : () => _unfollow(profile),
+                  ),
                 );
               },
             );

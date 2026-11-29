@@ -124,6 +124,27 @@ class _StaffConsoleScreenState extends State<StaffConsoleScreen>
     );
   }
 
+  Future<void> _appealDecision(
+    Map<String, dynamic> row,
+    String decision,
+  ) async {
+    final note = await _askNote(
+      decision == 'accepted' ? 'Accept appeal' : 'Reject appeal',
+      'Optional decision note recorded in the audit log',
+    );
+    if (note == null || !mounted) return;
+    await _act(
+      () => _client.rpc(
+        'staff_review_feedback_appeal',
+        params: {
+          'p_feedback_id': row['id'],
+          'p_decision': decision,
+          'p_staff_note': note.isEmpty ? null : note,
+        },
+      ),
+    );
+  }
+
   Future<void> _report(Map<String, dynamic> row, String status) async {
     final note = await _askNote('Review report', 'Optional resolution note');
     if (note == null || !mounted) return;
@@ -247,6 +268,12 @@ class _StaffConsoleScreenState extends State<StaffConsoleScreen>
   );
 
   Widget _feedbackCard(Map<String, dynamic> row) {
+    final appealStatus = row['appeal_status']?.toString() ?? 'none';
+    final appealMessage = row['appeal_message']?.toString().trim() ?? '';
+    final response = row['response_message']?.toString().trim() ?? '';
+    final staffNote = row['staff_note']?.toString().trim() ?? '';
+    final reviewedAt = row['reviewed_at']?.toString() ?? '';
+    final rating = row['rating']?.toString();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -268,10 +295,50 @@ class _StaffConsoleScreenState extends State<StaffConsoleScreen>
               '@' +
                   (row['nipto_id']?.toString() ?? 'member') +
                   ' · ' +
-                  (row['category']?.toString() ?? 'feedback'),
+                  (row['category']?.toString() ?? 'feedback') +
+                  (rating == null ? '' : ' · $rating/5'),
             ),
             const SizedBox(height: 8),
             Text(row['message']?.toString() ?? ''),
+            if (response.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('Response: $response'),
+            ],
+            if (staffNote.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text('Staff note: $staffNote'),
+            ],
+            if (reviewedAt.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Reviewed: $reviewedAt',
+                style: const TextStyle(color: NiptoColors.muted, fontSize: 11),
+              ),
+            ],
+            if (appealStatus != 'none') ...[
+              const SizedBox(height: 10),
+              _status('appeal: $appealStatus'),
+              if (appealMessage.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text('Appeal: $appealMessage'),
+              ],
+              if (appealStatus == 'submitted') ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    _button(
+                      'Accept appeal',
+                      () => _appealDecision(row, 'accepted'),
+                    ),
+                    _button(
+                      'Reject appeal',
+                      () => _appealDecision(row, 'rejected'),
+                    ),
+                  ],
+                ),
+              ],
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 6,

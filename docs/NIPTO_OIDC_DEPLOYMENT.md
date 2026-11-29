@@ -26,7 +26,7 @@ Optional:
 - `NIPTO_OIDC_ISSUER` (defaults to the issuer URL above)
 - `NIPTO_OIDC_REDIRECT_URI` (defaults to the Supabase Auth callback above)
 - `NIPTO_OIDC_PUBLIC_KEYS` (for explicit public-key rotation)
-- `TURN_SHARED_SECRET`, `TURN_URLS`, `TURN_STUN_URL` (for TURN credential issuance)
+- `TURN_SHARED_SECRET`, `TURN_URLS`, `TURN_STUN_URL` (optional for OIDC only, but required for calling and for `setup_nipto_credentials.py check` to pass)
 
 Generate the client credentials and ES256 key pair with `deno run scripts/generate_nipto_oidc_keys.ts`. The script prints `NIPTO_OIDC_CLIENT_ID`, `NIPTO_OIDC_CLIENT_SECRET`, `NIPTO_OIDC_KID`, `NIPTO_OIDC_PRIVATE_JWK`, and `NIPTO_OIDC_PUBLIC_KEYS`. Keep the complete output in a password manager. Put the private JWK and client secret only in Supabase Edge Function secrets; put the same client ID and client secret into the Auth provider form. Never commit the generated output.
 

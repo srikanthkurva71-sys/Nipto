@@ -29,17 +29,17 @@
 - [x] Add newest-first 50-message conversation loading with cursor-based older-page retrieval while retaining the live latest-message stream.
 - [ ] Complete message requests, retries, audio/video/file attachments and multi-device delivery.
 - [ ] Validate the new author-scoped message edit/delete RPCs and long-press UI in CI and a disposable staging database before marking this slice complete.
-- [ ] Implement one-to-one WebRTC voice/video calls using private authenticated signaling, short-lived TURN credentials, push wake-up, call lifecycle controls and mobile network recovery; see `docs/WEBRTC_CALLS.md`.
+- [x] Implement one-to-one WebRTC voice/video calls using private authenticated signaling, short-lived TURN credential issuance, push wake-up, call lifecycle controls and guarded timeouts; see `docs/WEBRTC_CALLS.md`. TURN provisioning and two-device/network validation remain release gates.
 - [ ] Add group calling through an SFU only after one-to-one calling is stable; no production mesh fan-out.
 
 ## WebRTC implementation checkpoint (in progress)
 - [x] Add Flutter WebRTC dependency and Android microphone, camera and network permissions to the generated Android manifest in CI.
 - [x] Add a call service for local media capture, peer connections, SDP offer/answer exchange, trickled ICE, serialized signaling, mute/camera controls and resource cleanup.
-- [x] Add a one-to-one call screen and voice/video entry points in direct conversations.
+- [x] Add a one-to-one call screen, voice/video entry points in direct conversations, voice-call actions on direct-chat rows, and message/voice-call actions on accepted follower/following rows.
 - [x] Add foreground incoming-call polling while the relevant conversation is open, with accept/decline actions.
 - [ ] Verify the Flutter implementation with passing CI, including analyzer, tests and Android build.
-- [ ] Configure production TURN with short-lived credentials minted server-side; the current STUN-only development configuration is not sufficient for reliable production NAT traversal.
-- [ ] Add push notifications and app-wide incoming-call handling when the recipient is outside the conversation screen.
+- [x] Add server-side short-lived TURN credential issuance; the client refuses to start a call when no TURN relay is configured. Provisioning the actual TURN host, DNS, TLS and secrets is still an owner gate.
+- [x] Add push notifications and app-wide incoming-call handling when the recipient is outside the conversation screen; real-device FCM wake-up and tap routing still require validation.
 - [ ] Add audio routing/Bluetooth controls, network handoff recovery, connection timeout handling and comprehensive automated tests.
 - [ ] Complete two-device real-network tests before enabling calls for production users.
 
@@ -59,18 +59,18 @@
 - [ ] Build trusted review/moderation operations, thumbnail/transcoding pipeline, video post playback and robust upload resume.
 
 ## Phase 5 — Feedback, safety operations and production readiness
-- [x] Feedback intake and user-owned history (separate from abuse reports).
+- [x] Feedback intake and user-owned history (separate from abuse reports), with real app version, one-time 30-day appeals, staff appeal decisions and 365-day retention cleanup.
 - [x] Private staff-role model, fail-closed access checks and audited staff action log.
 - [x] Backend RPCs for feedback triage, user-report review and pending post/Short moderation.
 - [x] User-facing feedback responses and report/content status notifications.
 - [x] Validate the role-gated staff console through formatting, static analysis, unit/widget tests and Android debug APK CI; production staff-session acceptance testing remains an operational gate.
 - [x] Test staff RPCs fail closed for identities without staff roles; moderator/admin acceptance testing remains an operational gate.
 - [x] In-app notifications for trusted recovery-contact requests and approvals, with navigation to the recovery-contact manager.
-- [x] Push delivery plumbing and notification deep links, including incoming-call tap routing. Firebase credentials, worker secret and physical-device verification remain operational gates.
+- [x] Push delivery plumbing and notification deep links, including incoming-call tap routing and message taps by explicit conversation ID. Firebase credentials and the worker secret are configured; service-account rotation and physical-device verification remain operational gates.
 - [x] Role-gated staff review UI for feedback, abuse reports and pending content; backend authorization and audit logging are deployed.
 - [x] Privacy export/deletion request workflows with a secret-protected fulfillment worker. End-to-end export/deletion runs with real accounts remain an operational gate.
 - Offline, accessibility, performance and device testing, including two-device WebRTC network-transition tests.
-- App signing, Play Console policy review and release APK/AAB.
+- App signing with the owner-held keystore (`docs/RELEASE_SIGNING.md`), Play Console policy review and a signed production AAB on an owner-controlled release machine. CI already produces only debug APK/AAB artifacts.
 
 ## Definition of done
 

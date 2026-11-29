@@ -141,4 +141,4 @@ Nipto owns the user-facing identity and password verification. Supabase Auth is 
 - Accessibility: semantic labels, contrast, scalable text and touch targets.
 - Safe defaults for unsolicited messages, discoverability and private accounts.
 - Reporting, blocking, feedback intake and moderation workflows must exist before open public launch.
-- Feedback is separate from abuse reports. Users can submit a category, optional 1–5 rating, subject and message, then view their own submission status. Only trusted moderation tooling may change feedback status.
+- Feedback is separate from abuse reports. Users can submit a category, optional 1–5 rating, subject and message, record the real app version, view their own submission status and full staff response, and appeal a resolved or closed decision once within 30 days. Client reads are column-scoped and exclude internal staff notes and reviewer identity. Trusted staff tooling controls workflow status and appeal decisions; a service-role-only cleanup removes expired feedback after 365 days unless an appeal is still submitted.

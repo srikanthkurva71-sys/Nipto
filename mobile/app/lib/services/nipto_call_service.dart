@@ -47,7 +47,10 @@ class NiptoCallService {
       _remoteReady = Completer<void>();
       await _prepareMediaAndChannel();
       if (_closed) return;
-      await _remoteReady!.future.timeout(const Duration(seconds: 20));
+      // The backend keeps a call ringing for 45 seconds. Waiting 50 seconds
+      // lets the caller accept a late answer instead of abandoning the call
+      // before the callee's full ring window closes.
+      await _remoteReady!.future.timeout(const Duration(seconds: 50));
       if (_closed) return;
       final offer = await _peer!.createOffer({
         'offerToReceiveAudio': true,

@@ -223,6 +223,7 @@ void main() {
           'notification_id': '33333333-3333-4333-8333-333333333333',
           'notification_type': 'message',
           'entity_id': '44444444-4444-4444-8444-444444444444',
+          'conversation_id': '77777777-7777-4777-8777-777777777777',
           'actor_name': 'Secret Actor',
           'body': 'secret message body',
         });
@@ -231,9 +232,10 @@ void main() {
         expect(event.isTap, isTrue);
         expect(event.notificationId, '33333333-3333-4333-8333-333333333333');
         expect(event.notificationType, 'message');
+        expect(event.entityId, '44444444-4444-4444-8444-444444444444');
         expect(
           event.targetConversationId,
-          '44444444-4444-4444-8444-444444444444',
+          '77777777-7777-4777-8777-777777777777',
         );
         expect(event.payload, isNot(contains('actor_name')));
         expect(event.payload, isNot(contains('body')));
@@ -342,7 +344,8 @@ void main() {
         ..initialMessage = <String, dynamic>{
           'delivery_type': 'notification',
           'notification_type': 'message',
-          'entity_id': '77777777-7777-4777-8777-777777777777',
+          'entity_id': '88888888-8888-4888-8888-888888888888',
+          'conversation_id': '77777777-7777-4777-8777-777777777777',
         };
       final service = buildService(messaging: messaging);
       addTearDown(service.dispose);

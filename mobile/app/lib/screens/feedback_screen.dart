@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/nipto_session_manager.dart';
 
 import '../theme/nipto_theme.dart';
+import '../utils/nipto_feedback_presentation.dart';
 
 class FeedbackScreen extends StatefulWidget {
   const FeedbackScreen({super.key});
@@ -19,6 +23,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   String _category = 'experience';
   int? _rating;
   bool _submitting = false;
+  String? _appVersion;
   late Future<List<Map<String, dynamic>>> _history;
 
   SupabaseClient get _client => Supabase.instance.client;
@@ -27,6 +32,17 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   void initState() {
     super.initState();
     _history = _loadHistory();
+    _loadAppVersion();
+  }
+
+  Future<void> _loadAppVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      setState(() => _appVersion = '${info.version}+${info.buildNumber}');
+    } catch (_) {
+      // Feedback submission still works when platform metadata is unavailable.
+    }
   }
 
   @override
@@ -40,7 +56,9 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     final rows = await _client
         .from('user_feedback')
         .select(
-          'id, category, subject, status, response_message, created_at, reviewed_at',
+          'id, category, rating, subject, message, status, response_message, '
+          'created_at, reviewed_at, appeal_status, appeal_message, appealed_at, '
+          'appeal_reviewed_at',
         )
         .order('created_at', ascending: false)
         .limit(20);
@@ -60,6 +78,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         'rating': _rating,
         'subject': _subject.text.trim(),
         'message': _message.text.trim(),
+        'app_version': _appVersion,
         'platform': 'android',
       });
       if (!mounted) return;
@@ -121,6 +140,165 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         return 'Closed';
       default:
         return 'Received';
+    }
+  }
+
+  DateTime? _date(dynamic value) =>
+      value == null ? null : DateTime.tryParse(value.toString());
+
+  String _dateLabel(DateTime? value) =>
+      value == null ? 'Not yet' : value.toLocal().toString().split('.').first;
+
+  Future<void> _showDetail(Map<String, dynamic> row) async {
+    final reviewedAt = _date(row['reviewed_at']);
+    final createdAt = _date(row['created_at']);
+    final status = row['status'] as String? ?? 'received';
+    final appealStatus = row['appeal_status'] as String? ?? 'none';
+    final response = (row['response_message'] as String?)?.trim() ?? '';
+    final appealMessage = (row['appeal_message'] as String?)?.trim() ?? '';
+    final canAppeal = feedbackCanAppeal(
+      status: status,
+      appealStatus: appealStatus,
+      reviewedAt: reviewedAt,
+      createdAt: createdAt,
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(row['subject'] as String? ?? 'Feedback'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${_categoryLabel(row['category'] as String? ?? 'experience')} · '
+                '${_statusLabel(status)}',
+                style: const TextStyle(color: NiptoColors.muted),
+              ),
+              if (row['rating'] != null)
+                Text('Your rating: ${row['rating']}/5'),
+              const SizedBox(height: 12),
+              const Text(
+                'Your message',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              Text(row['message'] as String? ?? ''),
+              const SizedBox(height: 12),
+              const Text(
+                'Status',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Last reviewed: ${_dateLabel(reviewedAt)}\n'
+                'Appeal: ${feedbackAppealLabel(appealStatus)}',
+              ),
+              if (response.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'Response from Nipto',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(response),
+              ],
+              if (appealMessage.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'Your appeal',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(appealMessage),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          if (canAppeal)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                unawaited(_submitAppeal(row));
+              },
+              child: const Text('Appeal decision'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _submitAppeal(Map<String, dynamic> row) async {
+    final controller = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Appeal this decision'),
+        content: TextField(
+          controller: controller,
+          minLines: 3,
+          maxLines: 6,
+          maxLength: 1000,
+          decoration: const InputDecoration(
+            labelText: 'Why should this be reviewed again?',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Submit appeal'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      controller.dispose();
+      return;
+    }
+    final message = controller.text.trim();
+    controller.dispose();
+    if (message.length < 10) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Please explain your appeal in at least 10 characters.',
+          ),
+        ),
+      );
+      return;
+    }
+    try {
+      await _client.rpc(
+        'submit_feedback_appeal',
+        params: {'p_feedback_id': row['id'], 'p_message': message},
+      );
+      if (!mounted) return;
+      setState(() => _history = _loadHistory());
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Your appeal has been submitted.')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This feedback cannot be appealed. Please try again later.',
+          ),
+        ),
+      );
     }
   }
 
@@ -320,6 +498,10 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                     final category = row['category'] as String? ?? 'experience';
                     final status = row['status'] as String? ?? 'received';
                     final subject = row['subject'] as String? ?? 'Feedback';
+                    final appealStatus =
+                        row['appeal_status'] as String? ?? 'none';
+                    final response =
+                        (row['response_message'] as String?)?.trim() ?? '';
                     return ListTile(
                       leading: const Icon(
                         Icons.chat_bubble_outline_rounded,
@@ -331,24 +513,36 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
-                        (row['response_message'] as String?)
-                                    ?.trim()
-                                    .isNotEmpty ==
-                                true
-                            ? _categoryLabel(category) +
-                                  '\n' +
-                                  (row['response_message'] as String)
-                            : _categoryLabel(category),
-                        maxLines: 3,
+                        _categoryLabel(category) +
+                            (row['rating'] == null
+                                ? ''
+                                : ' · ${row['rating']}/5') +
+                            (response.isNotEmpty ? '\n$response' : '') +
+                            (appealStatus == 'none'
+                                ? ''
+                                : '\n${feedbackAppealLabel(appealStatus)}'),
+                        maxLines: 4,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      trailing: Text(
-                        _statusLabel(status),
-                        style: const TextStyle(
-                          color: NiptoColors.muted,
-                          fontSize: 11,
-                        ),
+                      trailing: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            _statusLabel(status),
+                            style: const TextStyle(
+                              color: NiptoColors.muted,
+                              fontSize: 11,
+                            ),
+                          ),
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: NiptoColors.muted,
+                          ),
+                        ],
                       ),
+                      onTap: () => unawaited(_showDetail(row)),
                     );
                   }).toList(),
                 ),

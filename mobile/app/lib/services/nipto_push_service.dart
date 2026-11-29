@@ -207,12 +207,12 @@ class NiptoPushEvent {
       notificationType != null ||
       mediaType != null;
 
-  /// Message notifications carry the conversation as `entity_id` in the push
-  /// outbox; direct conversation fields from other senders are also accepted.
-  String? get targetConversationId {
-    if (notificationType == 'message') return conversationId ?? entityId;
-    return conversationId;
-  }
+  /// Only an explicit conversation ID is safe to navigate to.
+  ///
+  /// For message notifications, `entity_id` is the message ID in the backend
+  /// outbox. Treating it as a conversation ID used to open an empty thread, so
+  /// legacy payloads without `conversation_id` fall back to the inbox.
+  String? get targetConversationId => conversationId;
 
   String get foregroundTitle => deliveryType == 'incoming_call'
       ? 'Incoming Nipto call'

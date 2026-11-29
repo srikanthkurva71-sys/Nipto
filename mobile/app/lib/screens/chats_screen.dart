@@ -6,7 +6,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/nipto_session_manager.dart';
 
 import '../theme/nipto_theme.dart';
+import '../widgets/nipto_chat_row_actions.dart';
 import 'status_screen.dart';
+import 'call_screen.dart';
 import 'conversation_screen.dart';
 import 'notifications_screen.dart';
 import 'group_create_screen.dart';
@@ -176,6 +178,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   ? (profile?['display_name'] as String? ?? 'N')
                   : (row['title'] as String? ?? 'Nipto'),
             ),
+            isDirect: isDirect,
             updatedAt: DateTime.tryParse(row['updated_at'] as String? ?? ''),
           );
         })
@@ -415,6 +418,42 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
   }
 
+  Future<void> _startChatCall(_ChatPreview chat) async {
+    try {
+      final result = await _client.rpc(
+        'start_nipto_call',
+        params: {'p_conversation_id': chat.id, 'p_media_type': 'audio'},
+      );
+      final rows = List<Map<String, dynamic>>.from(result as List);
+      if (rows.isEmpty) throw StateError('Call could not be started.');
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => CallScreen(
+            callId: rows.first['call_id'] as String,
+            mediaType: 'audio',
+            isCaller: true,
+            peerTitle: chat.title,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final text = error.toString().toLowerCase();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            text.contains('already active')
+                ? 'A call is already active in this conversation.'
+                : text.contains('permission')
+                ? 'Call permission is unavailable.'
+                : 'Could not start this call. Try again from the conversation.',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _startChat(Map<String, dynamic> profile) async {
     if (profile['chat_connected'] != true) {
       if (!mounted) return;
@@ -644,12 +683,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          trailing: Text(
-                            _timeLabel(chat.updatedAt),
-                            style: const TextStyle(
-                              color: NiptoColors.muted,
-                              fontSize: 11,
-                            ),
+                          trailing: NiptoChatRowActions(
+                            isDirect: chat.isDirect,
+                            callTooltip: 'Call ${chat.title}',
+                            timeLabel: _timeLabel(chat.updatedAt),
+                            onCall: () => _startChatCall(chat),
                           ),
                           onTap: () async {
                             await Navigator.of(context).push(
@@ -658,8 +696,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                   conversationId: chat.id,
                                   title: chat.title,
                                   subtitle: chat.subtitle,
-                                  enableCalls:
-                                      chat.subtitle != 'Group conversation',
+                                  enableCalls: chat.isDirect,
                                 ),
                               ),
                             );
@@ -808,6 +845,7 @@ class _ChatPreview {
     required this.subtitle,
     required this.message,
     required this.initials,
+    required this.isDirect,
     required this.updatedAt,
   });
 
@@ -816,6 +854,7 @@ class _ChatPreview {
   final String subtitle;
   final String message;
   final String initials;
+  final bool isDirect;
   final DateTime? updatedAt;
 }
 

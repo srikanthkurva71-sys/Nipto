@@ -50,4 +50,4 @@ Nipto uses familiar social concepts without copying a competitor's implementatio
 
 ## Validation status
 
-This feature is source-implemented on the development branch. It is not yet validated by a passing CI run or a disposable staging database. Authorization must be tested with both relationship directions, pending private follows, unfollow, block, group membership, and attempts to call the RPC directly before deployment.
+This feature is source-implemented and has passed CI plus the consented two-user RLS/Storage probe on `main`; staging and broader multi-user validation still remain. Authorization must also be tested with both relationship directions, pending private follows, unfollow, block, group membership, and attempts to call the RPC directly before release.
