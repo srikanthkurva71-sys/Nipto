@@ -552,6 +552,21 @@ class NiptoProductionReadinessTests(unittest.TestCase):
         self.assertIn("turnAvailable", self.identity_function)
         self.assertNotIn("openrelayprojectsecret", self.identity_function)
 
+    def test_identity_endpoint_hosts_public_privacy_policy(self):
+        self.assertIn('path.endsWith("/privacy-policy") && method === "GET"', self.identity_function)
+        self.assertIn("renderPrivacyPolicyHtml", self.identity_function)
+        privacy_source = (IDENTITY_FUNCTION.parent / "privacy_policy.ts").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "does not require an email address or phone number",
+            privacy_source,
+        )
+        self.assertIn("fourteen days", privacy_source)
+        self.assertIn("seven days", privacy_source)
+        self.assertIn("365 days", privacy_source)
+        self.assertNotIn("<script", privacy_source)
+
     def test_release_signing_scaffolding_never_builds_or_commits_secrets(self):
         self.assertIn("NIPTO_RELEASE_KEYSTORE", self.release_signing_script)
         self.assertIn("NIPTO_RELEASE_STORE_PASSWORD", self.release_signing_script)

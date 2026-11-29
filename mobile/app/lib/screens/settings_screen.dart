@@ -584,6 +584,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _privacyRequests = _privacyService.status());
   }
 
+  Future<void> _openPrivacyPolicy() async {
+    final link = NiptoSessionManager.instance.privacyPolicyUrl;
+    final uri = link == null ? null : Uri.tryParse(link);
+    var opened = false;
+    if (uri != null) {
+      try {
+        opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } catch (_) {
+        opened = false;
+      }
+    }
+    if (!opened && mounted) {
+      if (link != null) await Clipboard.setData(ClipboardData(text: link));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            link == null
+                ? 'The privacy policy link is unavailable right now.'
+                : 'Could not open a browser. The privacy policy link was copied instead.',
+          ),
+        ),
+      );
+    }
+  }
+
   void _showPrivacyError(Object error) {
     if (!mounted) return;
     final message = error is NiptoPrivacyException
@@ -1048,6 +1074,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onTap: _privacyBusy || deletionPending
                             ? null
                             : _confirmAccountDeletion,
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(
+                          Icons.policy_outlined,
+                          color: NiptoColors.violet,
+                        ),
+                        title: const Text('Privacy policy'),
+                        subtitle: const Text(
+                          'How Nipto collects, shares, retains and deletes data.',
+                        ),
+                        trailing: const Icon(Icons.open_in_new_rounded),
+                        onTap: _openPrivacyPolicy,
                       ),
                     ],
                   );

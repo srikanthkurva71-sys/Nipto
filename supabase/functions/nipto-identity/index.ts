@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { argon2id, argon2Verify } from "npm:hash-wasm@4.13.0";
 import { areJwtTemporalClaimsValid, isCanonicalUuid, normalizeBearerAuthorization, isAllowedOidcScope, isValidNiptoId, isValidPassword, passwordsMatch } from "./validation.ts";
 import { FormBodyError, readUrlEncodedForm } from "./form_body.ts";
+import { renderPrivacyPolicyHtml } from "./privacy_policy.ts";
 
 type Json = Record<string, unknown>;
 
@@ -1125,6 +1126,7 @@ async function handleRoute(request: Request): Promise<Response> {
   const method = request.method;
 
   if (method === "OPTIONS") return json({ ok: true });
+  if (path.endsWith("/privacy-policy") && method === "GET") return html(renderPrivacyPolicyHtml());
   if (path.endsWith("/id/check") && method === "POST") {
     const input = await requestBody(request);
     const niptoId = String(input.nipto_id ?? "").trim().replace(/^@/, "").toLowerCase();

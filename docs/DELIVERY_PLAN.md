@@ -69,6 +69,7 @@
 - [x] Push delivery plumbing and notification deep links, including incoming-call tap routing and message taps by explicit conversation ID. Firebase credentials and the worker secret are configured; service-account rotation and physical-device verification remain operational gates.
 - [x] Role-gated staff review UI for feedback, abuse reports and pending content; backend authorization and audit logging are deployed.
 - [x] Privacy export/deletion request workflows with a secret-protected fulfillment worker. End-to-end export/deletion runs with real accounts remain an operational gate.
+- [x] Public Privacy Policy hosted by the deployed `nipto-identity` function, linked from the sign-in screen and from Settings, plus the exact Play Data safety/permission packet (`docs/PRIVACY_POLICY.md`, `docs/PLAY_CONSOLE_SUBMISSION.md`). Play Console forms and upload remain owner gates.
 - Offline, accessibility, performance and device testing, including two-device WebRTC network-transition tests.
 - A local release keystore was generated and a signed AAB was produced with owner approval on 2026-11-29 (`docs/RELEASE_SIGNING.md`). Play Console Data safety, permission justifications and staged rollout remain owner gates; the AAB has not been uploaded. CI still produces only debug APK/AAB artifacts.
 

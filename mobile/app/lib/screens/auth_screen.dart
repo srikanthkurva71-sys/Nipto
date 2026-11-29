@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import '../services/nipto_session_manager.dart';
 import '../theme/nipto_theme.dart';
 import '../widgets/nipto_logo_mark.dart';
@@ -46,6 +48,24 @@ class _AuthScreenState extends State<AuthScreen> {
       });
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openPrivacyPolicy() async {
+    final link = NiptoSessionManager.instance.privacyPolicyUrl;
+    final uri = link == null ? null : Uri.tryParse(link);
+    var opened = false;
+    if (uri != null) {
+      try {
+        opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } catch (_) {
+        opened = false;
+      }
+    }
+    if (!opened && mounted && link != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Privacy policy: $link')));
     }
   }
 
@@ -241,6 +261,14 @@ class _AuthScreenState extends State<AuthScreen> {
                             : () => _startAuthentication(register: false),
                         child: const Text(
                           'Use browser sign-in instead',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _openPrivacyPolicy,
+                        icon: const Icon(Icons.policy_outlined, size: 16),
+                        label: const Text(
+                          'Privacy policy',
                           style: TextStyle(fontSize: 12),
                         ),
                       ),
