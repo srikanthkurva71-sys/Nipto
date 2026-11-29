@@ -25,12 +25,15 @@ TURN_ENV = ROOT / "deploy" / "turn" / ".env"
 PROJECT_REF = "advmjribduqzyuwktkod"
 ANDROID_PACKAGE = "com.nipto.nipto"
 
+TURN_COMMON_SECRET_KEYS = ("TURN_URLS", "TURN_STUN_URL")
+TURN_HMAC_SECRET_KEYS = ("TURN_SHARED_SECRET",)
+TURN_STATIC_SECRET_KEYS = ("TURN_USERNAME", "TURN_CREDENTIAL")
 SUPABASE_SECRET_KEYS = (
     "CRON_SECRET",
     "FCM_SERVICE_ACCOUNT_JSON",
-    "TURN_SHARED_SECRET",
-    "TURN_URLS",
-    "TURN_STUN_URL",
+    *TURN_COMMON_SECRET_KEYS,
+    *TURN_HMAC_SECRET_KEYS,
+    *TURN_STATIC_SECRET_KEYS,
 )
 FIREBASE_DEFINE_KEYS = (
     "NIPTO_FIREBASE_API_KEY",
@@ -345,12 +348,23 @@ def cmd_check(args: argparse.Namespace) -> int:
     print("Remote Supabase secrets: " + ", ".join(
         key for key in SUPABASE_SECRET_KEYS if key in remote
     ) or "none of the Nipto-specific secrets")
-    missing = [key for key in SUPABASE_SECRET_KEYS if key not in remote]
+    missing = [
+        key for key in ("CRON_SECRET", "FCM_SERVICE_ACCOUNT_JSON", *TURN_COMMON_SECRET_KEYS)
+        if key not in remote
+    ]
+    has_hmac_turn_auth = all(key in remote for key in TURN_HMAC_SECRET_KEYS)
+    has_static_turn_auth = all(key in remote for key in TURN_STATIC_SECRET_KEYS)
+    if not has_hmac_turn_auth and not has_static_turn_auth:
+        missing.append("TURN_SHARED_SECRET or TURN_USERNAME+TURN_CREDENTIAL")
     if missing:
         print("Missing remote secrets: " + ", ".join(missing))
         print("Credential check failed; release is not ready.")
         return 1
-    print("Credential check passed.")
+    if has_static_turn_auth:
+        mode = "static managed TURN credential"
+    else:
+        mode = "shared-secret TURN credential"
+    print("Credential check passed (" + mode + ").")
     return 0
 
 

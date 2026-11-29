@@ -538,7 +538,19 @@ class NiptoProductionReadinessTests(unittest.TestCase):
     def test_credential_check_fails_closed_on_missing_remote_secrets(self):
         self.assertIn('print("Credential check failed; release is not ready.")', self.credential_setup)
         self.assertIn("return 1", self.credential_setup)
-        self.assertIn("Credential check passed.", self.credential_setup)
+        self.assertIn('print("Credential check passed (" + mode + ").")', self.credential_setup)
+        self.assertIn("TURN_SHARED_SECRET", self.credential_setup)
+        self.assertIn("TURN_USERNAME", self.credential_setup)
+        self.assertIn("TURN_CREDENTIAL", self.credential_setup)
+        self.assertIn("has_hmac_turn_auth", self.credential_setup)
+        self.assertIn("has_static_turn_auth", self.credential_setup)
+
+    def test_identity_endpoint_supports_managed_and_shared_secret_turn(self):
+        self.assertIn('Deno.env.get("TURN_USERNAME")', self.identity_function)
+        self.assertIn('Deno.env.get("TURN_CREDENTIAL")', self.identity_function)
+        self.assertIn('credentialType: "password"', self.identity_function)
+        self.assertIn("turnAvailable", self.identity_function)
+        self.assertNotIn("openrelayprojectsecret", self.identity_function)
 
     def test_release_signing_scaffolding_never_builds_or_commits_secrets(self):
         self.assertIn("NIPTO_RELEASE_KEYSTORE", self.release_signing_script)

@@ -153,8 +153,43 @@ Do not echo `$secret`. Do not put it in a URL query string.
 
 ## 6. TURN credentials for calls
 
-Calls need a host you control. Nipto does not use a public third-party TURN
-relay. You need a Linux host, DNS name, public IP, TLS certificate files at
+Calls need a real TURN relay. Nipto supports either a managed provider credential
+or a coturn host you control. Never put a private relay credential in Flutter,
+Git, or chat.
+
+### Option A — managed TURN credential
+
+A managed free trial is the quickest way to provision a real relay. Nipto's
+identity endpoint accepts a provider-issued username and credential and returns
+them only to signed-in users.
+
+1. Create a free account with a TURN provider, for example
+   `https://dashboard.metered.ca/signup?tool=stunturn`.
+2. Open **TURN Server & SFU → Credentials → Create Credential**. Open
+   **Get credential → Show ICE Servers Array** and copy the URLs from the array.
+3. In Supabase **Edge Functions → Secrets**, set:
+   - `TURN_URLS` — the copied `turn:`/`turns:` URLs, comma-separated.
+   - `TURN_STUN_URL` — the copied `stun:` URL.
+   - `TURN_USERNAME` — the credential's username.
+   - `TURN_CREDENTIAL` — the credential's password/credential.
+4. From a signed-in client, call the authenticated
+   `/nipto-identity/turn-credentials` route and confirm `turn_available` is
+   `true`. The app receives the provider credential; it is never embedded in the
+   APK.
+
+`TURN_SHARED_SECRET` is not required in this mode. The credential check accepts
+either this managed pair or the shared-secret mode below.
+
+The free Metered Open Relay static-auth service at
+`https://metered.ca/tools/openrelay` uses a published shared secret and is
+development/testing only. It can be used with the shared-secret mode below, but
+do not treat that secret as private and do not use it for production traffic.
+Production relay requirements are unchanged: an owner-controlled coturn host or
+a paid managed credential with verified relay allocation.
+
+### Option B — self-hosted coturn
+
+You need a Linux host, DNS name, public IP, TLS certificate files at
 `deploy/turn/certs/fullchain.pem` and `privkey.pem`, and firewall rules for
 3478/5349 plus UDP 49160–49200.
 
