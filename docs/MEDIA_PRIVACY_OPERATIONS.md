@@ -7,10 +7,13 @@ backend result.
 
 ## Deployed functions
 
-| Function | Live version | JWT verification | Purpose |
-|---|---:|---:|---|
-| `nipto-media` | 2 | enabled | Authenticated media inspection and honest pending states |
-| `nipto-privacy` | 2 | disabled (self-verifies) | User privacy routes plus a secret-protected worker route |
+| Function | JWT verification | Purpose |
+|---|---:|---|
+| `nipto-media` | enabled | Authenticated media inspection and honest pending states |
+| `nipto-privacy` | disabled (self-verifies) | User privacy routes plus a secret-protected worker route |
+
+Live Function version numbers are intentionally not pinned here; verify the
+current deployment in the Supabase dashboard before release.
 
 `nipto-privacy` must keep `verify_jwt = false` because its worker route has no
 user JWT. The user routes validate the caller with `/auth/v1/user`; the worker
@@ -84,8 +87,11 @@ curl -X POST \
 ~~~
 
 The worker claims due requests, creates/purges exports, anonymizes and deletes
-accounts, and purges expired export objects. A missing `CRON_SECRET` returns
-`503`; a wrong secret returns `401`. Store the secret only in Supabase secrets,
+accounts, purges expired export objects, and invokes the service-role-only
+`nipto_feedback_retention_cleanup()` RPC; its response includes `retainedFeedback`.
+Feedback older than 365 days is removed unless an appeal is still submitted,
+and its audit entries are stripped of personal notes. A missing `CRON_SECRET`
+returns `503`; a wrong secret returns `401`. Store the secret only in Supabase secrets,
 the ignored local credential file and the `NIPTO_CRON_SECRET` GitHub Actions
 secret. The same `CRON_SECRET` protects the push dispatcher; no secret belongs
 in Flutter, Git, or a public cron URL. The `Worker scheduler` workflow invokes

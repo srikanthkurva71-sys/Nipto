@@ -846,6 +846,9 @@ function safeWorkerError(error: unknown): string {
 
 async function handleWorker(request: Request): Promise<Response> {
   const secret = Deno.env.get("CRON_SECRET");
+  if (!secret) {
+    throw new ApiError("Worker secret is not configured", 503, "unconfigured");
+  }
   if (!isCronAuthorized(request.headers.get("authorization"), secret)) {
     throw new ApiError("Unauthorized", 401, "unauthorized");
   }
@@ -900,7 +903,27 @@ async function handleWorker(request: Request): Promise<Response> {
     );
   }
 
-  return json({ processed: claimed.length, completed, failed, purged });
+  let retainedFeedback = 0;
+  try {
+    const cleanupResult = await rpcAsService<unknown>(
+      "nipto_feedback_retention_cleanup",
+      {},
+    );
+    if (typeof cleanupResult === "number") retainedFeedback = cleanupResult;
+  } catch (error) {
+    console.error(
+      "feedback retention pass failed",
+      error instanceof Error ? error.message : "unknown",
+    );
+  }
+
+  return json({
+    processed: claimed.length,
+    completed,
+    failed,
+    purged,
+    retainedFeedback,
+  });
 }
 
 Deno.serve(async (request: Request): Promise<Response> => {

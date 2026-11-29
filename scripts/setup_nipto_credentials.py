@@ -348,6 +348,9 @@ def cmd_check(args: argparse.Namespace) -> int:
     missing = [key for key in SUPABASE_SECRET_KEYS if key not in remote]
     if missing:
         print("Missing remote secrets: " + ", ".join(missing))
+        print("Credential check failed; release is not ready.")
+        return 1
+    print("Credential check passed.")
     return 0
 
 

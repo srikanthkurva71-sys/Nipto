@@ -18,12 +18,17 @@ worker secret, TURN shared secret, or service-role key into chat.
 
 The Nipto OIDC client secret and private signing JWK are already configured as
 Supabase Edge Function secrets and must not be regenerated unless you are
-intentionally rotating them. The missing credentials are:
+intentionally rotating them. `CRON_SECRET`, `FCM_SERVICE_ACCOUNT_JSON` and the
+Firebase Android app values are also configured. The remaining missing remote
+secrets are the TURN values, which are release gates for live calls:
 
-1. `CRON_SECRET` — shared worker secret for push and privacy workers.
-2. `FCM_SERVICE_ACCOUNT_JSON` — Firebase service account for FCM HTTP v1.
-3. Firebase Android app values — client identifiers for the Flutter build.
-4. TURN realm, host, and shared secret — needed only for live calls.
+1. `TURN_SHARED_SECRET` — shared secret for short-lived coturn credentials.
+2. `TURN_URLS` — the Nipto-operated TURN relay URLs.
+3. `TURN_STUN_URL` — the configured STUN URL.
+
+`setup_nipto_credentials.py check` now exits non-zero until all five
+`SUPABASE_SECRET_KEYS` are present, so a missing TURN secret fails the
+credential gate rather than being reported as optional.
 
 ## 1. Generate and upload the worker secret
 
@@ -38,7 +43,9 @@ python scripts/setup_nipto_credentials.py check
 `worker-secret` creates a cryptographically random `CRON_SECRET` in
 `.env.supabase.local` and prints only a short fingerprint. `push` sends it to the
 linked Supabase project with the Supabase CLI. `check` prints only secret names,
-never values.
+never values, and exits `1` with `Credential check failed; release is not ready.`
+when any required remote secret is missing; it prints `Credential check passed.`
+only when the gate is satisfied.
 
 If you ever rotate this secret, also update the trusted scheduler that invokes
 the workers. Use `--force` only when you intentionally want a new secret:

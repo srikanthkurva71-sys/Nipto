@@ -21,6 +21,7 @@ Deno.test("push payload contains opaque identifiers only", () => {
       notification_id: "33333333-3333-4333-8333-333333333333",
       notification_type: "message",
       entity_id: "44444444-4444-4444-8444-444444444444",
+      conversation_id: "77777777-7777-4777-8777-777777777777",
       actor_name: "Ada",
     },
   };
@@ -28,6 +29,7 @@ Deno.test("push payload contains opaque identifiers only", () => {
   assertEquals(data.click_action, "FLUTTER_NOTIFICATION_CLICK");
   assertEquals(data.notification_type, "message");
   assertEquals(data.entity_id, "44444444-4444-4444-8444-444444444444");
+  assertEquals(data.conversation_id, "77777777-7777-4777-8777-777777777777");
   assertEquals(Object.keys(data).includes("body"), false);
   assertEquals(pushTitleForJob(job), "New Nipto activity");
   assertEquals(pushBodyForJob(job), "Ada sent you a message");

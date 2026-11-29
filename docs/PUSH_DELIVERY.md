@@ -115,18 +115,24 @@ public cron definition.
   `public.device_tokens`; other tokens for the same account remain.
 - A foreground push appears through Nipto's local notification channel
   `nipto_default`. A background/terminated tap waits for session restoration,
-  then routes to the incoming-call screen, the message conversation with
-  authorized header metadata, or the notification inbox. No payload exposes
-  message bodies, names, or other private content.
+  then routes to the incoming-call screen, the message conversation identified
+  by an explicit `conversation_id`, or the notification inbox. Message payloads
+  also carry the message `entity_id`, but it is never used as a conversation ID;
+  a legacy message payload with only `entity_id` falls back to the inbox. No
+  payload exposes message bodies, names, or other private content.
 - No payload contains SDP, ICE candidates, message bodies, display names,
   passwords, tokens, or other secrets.
 
 ## Current status
 
 The database plumbing, client, and Edge Function are implemented, tested, and
-deployed (`nipto-push-dispatch` v2). Live probes confirm unauthenticated worker
-requests are rejected. Firebase credentials and `CRON_SECRET` were not supplied,
-so live FCM delivery, background/terminated tap routing, and incoming-call
-wake-up are not yet verified. With no worker secret configured the dispatcher
-fails closed with `503`. Do not claim push is production-ready until the
-checklist passes on a physical device.
+deployed (the dispatcher has been advanced beyond v2 through later Function
+deployments). Firebase credentials and `CRON_SECRET` are configured, an
+authorized worker call returns `200`, and a wrong or absent worker secret is
+rejected (`401` or `503`). Message tap routing now requires the explicit
+`conversation_id` copied into the outbox by migration
+`20261128180000_nipto_push_message_conversation_id.sql`. Live FCM delivery,
+background/terminated tap routing and incoming-call wake-up are still physical-
+device gates, and the exposed Firebase service-account key still needs owner
+rotation. Do not claim push is production-ready until the checklist passes on a
+physical device.

@@ -1,7 +1,11 @@
+import argparse
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import setup_nipto_credentials as setup
 
@@ -64,6 +68,37 @@ class SetupNiptoCredentialsTests(unittest.TestCase):
         self.assertEqual(
             extracted["NIPTO_FIREBASE_ANDROID_PACKAGE_NAME"], setup.ANDROID_PACKAGE
         )
+
+    def test_check_exits_nonzero_when_remote_secrets_are_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = setup.SUPABASE_SECRET_KEYS[0]
+            remote = {
+                "secrets": [
+                    {"name": key} for key in setup.SUPABASE_SECRET_KEYS if key != missing
+                ]
+            }
+            output = io.StringIO()
+            with patch.object(setup, "read_env", return_value={}), patch.object(
+                setup, "GOOGLE_SERVICES", Path(directory) / "google-services.json"
+            ), patch.object(
+                setup, "_run_supabase", return_value=json.dumps(remote)
+            ), redirect_stdout(output):
+                result = setup.cmd_check(argparse.Namespace())
+            self.assertEqual(result, 1)
+            self.assertIn(f"Missing remote secrets: {missing}", output.getvalue())
+            self.assertIn("release is not ready", output.getvalue())
+
+    def test_check_exits_zero_when_all_remote_secrets_are_present(self):
+        remote = {"secrets": [{"name": key} for key in setup.SUPABASE_SECRET_KEYS]}
+        output = io.StringIO()
+        with patch.object(setup, "read_env", return_value={}), patch.object(
+            setup, "GOOGLE_SERVICES", Path("unused-google-services.json")
+        ), patch.object(setup, "_run_supabase", return_value=json.dumps(remote)), redirect_stdout(
+            output
+        ):
+            result = setup.cmd_check(argparse.Namespace())
+        self.assertEqual(result, 0)
+        self.assertIn("Credential check passed.", output.getvalue())
 
     def test_service_account_validation(self):
         valid = {
