@@ -16,6 +16,8 @@ dependencies:
   http: ^1.6.0
   # User-selected photos and videos.
   image_picker: ^1.2.4
+  # Native file picker for chat audio/video/documents.
+  file_picker: ^13.4.1
   # Playback for feed, status and Shorts.
   video_player: ^2.11.1
   # Audio/video calling.

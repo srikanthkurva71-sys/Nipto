@@ -1,11 +1,13 @@
 import { assertEquals } from "jsr:@std/assert@1.0.14";
 import {
   backoffDelayMs,
+  CHAT_MEDIA_MAX_BYTES,
   claimDecision,
   inspectMediaBytes,
   isCanonicalUuid,
   isOwnerPath,
   MediaValidationError,
+  mimeMatchesChatMediaPath,
   normalizeBearerAuthorization,
   pendingValidationState,
   sha256Hex,
@@ -35,6 +37,34 @@ function mp4(): Uint8Array {
   return result;
 }
 
+function m4a(): Uint8Array {
+  const result = mp4();
+  result.set(ascii("M4A "), 8);
+  return result;
+}
+
+function mp3(): Uint8Array {
+  const result = new Uint8Array(16);
+  result.set(ascii("ID3"), 0);
+  result[3] = 4;
+  return result;
+}
+
+function pdf(): Uint8Array {
+  return ascii("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\n");
+}
+
+async function rejectionCode(
+  promise: Promise<unknown>,
+): Promise<string | null> {
+  try {
+    await promise;
+    return null;
+  } catch (error) {
+    return error instanceof MediaValidationError ? error.code : "other";
+  }
+}
+
 Deno.test("canonical owner paths match the shapes created by the app", () => {
   assertEquals(
     isOwnerPath("avatars", `${OWNER}/avatar_1700000000123456.jpg`, OWNER),
@@ -60,6 +90,16 @@ Deno.test("canonical owner paths match the shapes created by the app", () => {
     ),
     true,
   );
+  for (const extension of ["mp4", "mp3", "m4a", "pdf", "txt"]) {
+    assertEquals(
+      isOwnerPath(
+        "chat-media",
+        `${CONVERSATION}/${OWNER}/1700000000123456.${extension}`,
+        OWNER,
+      ),
+      true,
+    );
+  }
 });
 
 Deno.test("owner paths reject foreign prefixes and non-canonical keys", () => {
@@ -88,6 +128,14 @@ Deno.test("owner paths reject foreign prefixes and non-canonical keys", () => {
     isOwnerPath(
       "chat-media",
       `not-a-uuid/${OWNER}/1700000000123456.jpg`,
+      OWNER,
+    ),
+    false,
+  );
+  assertEquals(
+    isOwnerPath(
+      "chat-media",
+      `${CONVERSATION}/${OWNER}/1700000000123456.exe`,
       OWNER,
     ),
     false,
@@ -143,6 +191,110 @@ Deno.test("magic byte mismatches are rejected, never reported as clean", async (
   assertEquals((empty as MediaValidationError).code, "empty_media");
 });
 
+Deno.test("magic bytes verify chat audio, documents and plain text", async () => {
+  assertEquals(
+    (await inspectMediaBytes(mp3(), "audio/mpeg", "chat-media")).mime,
+    "audio/mpeg",
+  );
+  assertEquals(
+    (
+      await inspectMediaBytes(
+        bytes(0xff, 0xfb, 0x90, 0x64, 0, 0, 0, 0, 0, 0, 0, 0),
+        "audio/mpeg",
+        "chat-media",
+      )
+    ).mime,
+    "audio/mpeg",
+  );
+  assertEquals(
+    (await inspectMediaBytes(m4a(), "audio/mp4", "chat-media")).mime,
+    "audio/mp4",
+  );
+  assertEquals(
+    (await inspectMediaBytes(pdf(), "application/pdf", "chat-media")).mime,
+    "application/pdf",
+  );
+  assertEquals(
+    (
+      await inspectMediaBytes(
+        ascii("Hello, Nipto\nmerhaba\n"),
+        "text/plain",
+        "chat-media",
+      )
+    ).mime,
+    "text/plain",
+  );
+});
+
+Deno.test("chat media magic and extension mismatches are rejected", async () => {
+  assertEquals(
+    await rejectionCode(inspectMediaBytes(pdf(), "video/mp4", "chat-media")),
+    "magic_mismatch",
+  );
+  assertEquals(
+    await rejectionCode(inspectMediaBytes(mp3(), "audio/mp4", "chat-media")),
+    "magic_mismatch",
+  );
+  assertEquals(
+    await rejectionCode(inspectMediaBytes(m4a(), "audio/mpeg", "chat-media")),
+    "magic_mismatch",
+  );
+  assertEquals(
+    await rejectionCode(
+      inspectMediaBytes(
+        bytes(0x89, ...ascii("PNG"), 0, 1, 2),
+        "text/plain",
+        "chat-media",
+      ),
+    ),
+    "magic_mismatch",
+  );
+  assertEquals(
+    mimeMatchesChatMediaPath(
+      "audio/mpeg",
+      `${CONVERSATION}/${OWNER}/1700000000123456.mp3`,
+    ),
+    true,
+  );
+  assertEquals(
+    mimeMatchesChatMediaPath(
+      "audio/mpeg",
+      `${CONVERSATION}/${OWNER}/1700000000123456.m4a`,
+    ),
+    false,
+  );
+  assertEquals(
+    mimeMatchesChatMediaPath(
+      "application/pdf",
+      `${CONVERSATION}/${OWNER}/1700000000123456.pdf`,
+    ),
+    true,
+  );
+  assertEquals(
+    mimeMatchesChatMediaPath(
+      "text/plain",
+      `${CONVERSATION}/${OWNER}/1700000000123456.txt`,
+    ),
+    true,
+  );
+  assertEquals(mimeMatchesChatMediaPath("image/jpeg", "bad/path/noext"), false);
+});
+
+Deno.test("chat media per-type byte bounds are enforced", async () => {
+  assertEquals(CHAT_MEDIA_MAX_BYTES["text/plain"], 1024 * 1024);
+  assertEquals(CHAT_MEDIA_MAX_BYTES["video/mp4"], 25 * 1024 * 1024);
+  const oversizedText = new Uint8Array(
+    CHAT_MEDIA_MAX_BYTES["text/plain"] + 1,
+  );
+  oversizedText.fill(0x61);
+  assertEquals(
+    await rejectionCode(
+      inspectMediaBytes(oversizedText, "text/plain", "chat-media"),
+    ),
+    "media_too_large",
+  );
+});
+
 Deno.test("sha256 is computed over the downloaded bytes", async () => {
   const digest = await sha256Hex(ascii("nipto"));
   assertEquals(
@@ -156,6 +308,10 @@ Deno.test("unconfigured pipeline only produces honest pending states", () => {
   assertEquals(pendingValidationState("image/png"), "needs_review");
   assertEquals(pendingValidationState("image/webp"), "needs_review");
   assertEquals(pendingValidationState("video/mp4"), "processing");
+  assertEquals(pendingValidationState("audio/mpeg"), "needs_review");
+  assertEquals(pendingValidationState("audio/mp4"), "needs_review");
+  assertEquals(pendingValidationState("application/pdf"), "needs_review");
+  assertEquals(pendingValidationState("text/plain"), "needs_review");
 });
 
 Deno.test("idempotent claims skip previously validated bytes", () => {

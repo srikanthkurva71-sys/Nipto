@@ -546,11 +546,18 @@ class NiptoProductionReadinessTests(unittest.TestCase):
         self.assertIn("KEY_PROPERTIES.write_text", self.release_signing_script)
         self.assertNotIn("flutter build", self.release_signing_script)
         self.assertIn("outside the repository", self.release_signing_doc)
-        self.assertIn("No APK/AAB is built", self.release_signing_doc)
+        self.assertIn("The setup step itself builds nothing", self.release_signing_doc)
+        self.assertIn("The AAB has not", self.release_signing_doc)
+        self.assertIn("been uploaded to Play Console", self.release_signing_doc)
         self.assertIn("build appbundle --release", self.release_signing_doc)
 
     def test_new_edge_functions_are_configured(self):
-        for function in ("nipto-push-dispatch", "nipto-media", "nipto-privacy"):
+        for function in (
+            "nipto-push-dispatch",
+            "nipto-media",
+            "nipto-privacy",
+            "nipto-media-worker",
+        ):
             with self.subTest(function=function):
                 self.assertIn(f"[functions.{function}]", self.config_toml)
 

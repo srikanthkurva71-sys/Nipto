@@ -97,17 +97,19 @@ The connected Supabase project has the social schema and the Nipto native-auth d
 
 ## Current implementation status
 
-**Honest production readiness (2026-11-28):** implementation coverage is broad (roughly 85–90%), and verified production readiness remains roughly 65–70% after the hosted-emulator E2E and the consented two-user RLS/Storage probe passed. The remaining gaps are physical Android device/runtime validation, Firebase key rotation, TURN provisioning and real call validation, media/privacy/feedback end-to-end runs, broader multi-user staff operations, accessibility/performance checks, independent review, and release/Play compliance. The newly completed feedback appeal/retention work, explicit message conversation routing and extra call/message entry points are implemented but not production-validated. Passing builds, protocol probes, emulator runs and the two-user boundary probe do not substitute for those gates.
+**Honest production readiness (2026-11-29):** implementation coverage is broad (roughly 85–90%), and verified production readiness remains roughly 65–70% after the hosted-emulator E2E and the consented two-user RLS/Storage probe passed. The exposed Firebase service-account key was rotated on 2026-11-29 and both trusted workers still return HTTP 200. The remaining gaps are physical Android device/runtime validation, TURN provisioning (the linked Google project has no billing account, so no relay VM was created) and real call validation, media/privacy/feedback end-to-end runs, broader multi-user staff operations, accessibility/performance checks, independent review, and Play Console compliance/upload. The newly completed feedback appeal/retention work, explicit message conversation routing and extra call/message entry points are implemented but not production-validated. Passing builds, protocol probes, emulator runs and the two-user boundary probe do not substitute for those gates.
 
 The repository contains a Flutter Android app and a Supabase-backed social schema. Implemented app areas include profile editing and avatar uploads, photo posts, Nipto ID discovery and follow requests, direct/group conversations, text messages and basic media attachments, direct voice-call actions on chat rows and accepted connections, 24-hour statuses with viewer lists and Close Friends controls, Shorts upload/feed interactions, Home feed, in-app notifications, privacy controls, blocking/reporting, and private feedback intake/history with a one-time 30-day appeal and 365-day retention cleanup. The Nipto identity branch now contains the Nipto ID/password UI, encrypted session manager, ES256 JWT issuer/JWKS, existing-session migration bridge, optional recovery Nipto account flow, one-time password reset grants, device-session management, and self-hosted TURN credential issuance. The authentication issuer and provider are deployed/configured and the protocol-level registration → PKCE → session flow is verified; the Flutter forms passed a hosted-emulator E2E run; calling, recovery, deep-link restoration and physical-device behavior remain unverified and are not production-validated. Other app areas still require deeper end-to-end, device, moderation, and performance validation.
 
-Push delivery is implemented with an outbox, service-role-only dispatch RPCs, a real FCM HTTP v1 dispatcher and a client service that registers/unregisters tokens around the genuine session lifecycle. Message taps route only by an explicit `conversation_id` copied into the outbox; a legacy payload containing only a message `entity_id` falls back to the inbox instead of opening the wrong conversation. Media uploads are validated server-side with magic-byte and size checks; unresolved images wait for human review and videos wait for processing, with no fabricated scanner verdict. Privacy export/deletion requests, cancellation, retention, attribution anonymization and hard auth-user deletion are implemented and their migrations/functions are live. The privacy worker also runs feedback retention cleanup and reports `retainedFeedback`; it returns `503` when `CRON_SECRET` is absent and `401` for a wrong secret. As of 2026-11-27 the Android Firebase app, client config, FCM service-account secret and `CRON_SECRET` are configured, and the push worker returns `200` when authorized. Worker scheduling is active on the default branch and a manual scheduler run completed successfully; scanner/processor integration, real-device FCM delivery and staff operations are still outstanding, so these areas are not production-validated. The service-account key pasted in chat must be revoked and replaced from a browser/owner session.
+On 2026-11-29 five more forward migrations were applied live: `20261129000000_nipto_message_edit_time_window.sql` makes the edit RPC match the 15-minute RLS window; `20261129120000_nipto_chat_media_attachment_types.sql` adds validated video/audio/document chat uploads without fabricating scanner verdicts; `20261129123000_nipto_staff_account_state_moderation.sql` adds audited, staff-only account suspension/deactivation/restore with no direct client writes; `20261129150000_nipto_media_cleanup_worker.sql` exposes a service-role-only cleanup wrapper; and `20261129160000_nipto_message_requests.sql` adds participant-visible send/accept/decline requests that create a real direct conversation on acceptance. The app now shows message-request inbox actions, non-image attachment viewers and real receipt labels, a reconnecting call state with bounded ICE restart, and staff account-state controls; `nipto-media` and `nipto-media-worker` are deployed and all three trusted workers returned HTTP 200. These paths have static/unit coverage only: multi-user, device, staff-session and media-processor validation remain release gates.
+
+Push delivery is implemented with an outbox, service-role-only dispatch RPCs, a real FCM HTTP v1 dispatcher and a client service that registers/unregisters tokens around the genuine session lifecycle. Message taps route only by an explicit `conversation_id` copied into the outbox; a legacy payload containing only a message `entity_id` falls back to the inbox instead of opening the wrong conversation. Media uploads are validated server-side with magic-byte and size checks; unresolved images wait for human review and videos wait for processing, with no fabricated scanner verdict. Privacy export/deletion requests, cancellation, retention, attribution anonymization and hard auth-user deletion are implemented and their migrations/functions are live. The privacy worker also runs feedback retention cleanup and reports `retainedFeedback`; it returns `503` when `CRON_SECRET` is absent and `401` for a wrong secret. As of 2026-11-27 the Android Firebase app, client config, FCM service-account secret and `CRON_SECRET` are configured, and the push worker returns `200` when authorized. Worker scheduling is active on the default branch and a manual scheduler run completed successfully; scanner/processor integration, real-device FCM delivery and staff operations are still outstanding, so these areas are not production-validated. The service-account key pasted in chat was revoked through the IAM API on 2026-11-29, a replacement was stored only in Supabase secrets and the ignored local credential file, and all three workers were re-verified (HTTP 200).
 
 The feedback subsystem is separate from abuse reports. Signed-in users can submit app-experience ratings, bug reports, feature ideas or support requests, see the real app version recorded with each submission, and view their own status, full message, staff response and one appeal within 30 days of a final decision. Feedback is protected by RLS and a column-scoped client SELECT grant that excludes internal staff notes and reviewer identity; it is limited to five submissions per account per 24 hours. A trusted staff-role backend, moderation queues, audit logging, appeal decisions, user response notifications and service-role-only 365-day retention cleanup are implemented. A role-gated staff console for feedback, reports and content review is implemented, including private signed media previews and appeal handling. Formatting, static analysis, unit/widget tests and Android debug APK CI have passed. Production staff-session acceptance testing remains an operational gate.
 
 All public application tables currently have Row Level Security enabled. Anonymous table privileges were revoked and client writes were narrowed. Authenticated application and moderation SECURITY DEFINER RPCs are explicitly granted to signed-in users and validate access server-side; private policy helpers and staff tables are not client-readable. The Supabase advisor continues to report these authenticated RPCs for manual review.
 
-GitHub Actions generates the Android platform project, then runs Dart formatting, static analysis, tests and an Android debug APK build. The resulting `nipto-android-debug` APK is available as a workflow artifact. A passing CI run proves that the checked commit builds; it does not prove complete device-level or production readiness.
+GitHub Actions generates the Android platform project, then runs Dart formatting, static analysis, tests and an Android debug APK build. The resulting `nipto-android-debug` APK is available as a workflow artifact. A passing CI run proves that the checked commit builds; it does not prove complete device-level or production readiness. `main` is now protected: the Android CI check must be green, one approving review is required, history must stay linear, force-push and branch deletion are disabled, and auto-merge remains off.
 
 A separate manual `Two-user RLS and Storage test` workflow creates two real probe accounts and checks connected direct-chat reads, unaccepted group isolation, anonymous denial, and chat-media Storage boundaries. Run `46162081190` passed (`TWO_USER_RLS_STORAGE_PASS`); the probe deleted its storage objects, and both printed auth-user IDs were deleted and verified as zero. It exercises the core RLS/Storage boundaries but does not replace physical-device validation or broader multi-user flows.
 
@@ -127,12 +129,13 @@ Deployed workers and their setup are documented in:
   retention windows and verification checklist.
 - [Release signing](docs/RELEASE_SIGNING.md) — owner-held keystore setup,
   reproducible Gradle signing configuration and the release gates that must pass
-  before any signed AAB is built. No production AAB is created by the agent.
+  before a signed AAB is uploaded. A local signed AAB was produced on
+  2026-11-29 with owner approval, but it has not been uploaded to Play.
 
-`CRON_SECRET` protects both the push dispatcher and the privacy worker. It is
-stored only in Supabase secrets, the ignored local credential file and the
-`NIPTO_CRON_SECRET` GitHub Actions secret. The `Worker scheduler` workflow
-invokes both workers every five minutes through `scripts/invoke_nipto_workers.py`
+`CRON_SECRET` protects the push dispatcher, privacy worker and media cleanup
+worker. It is stored only in Supabase secrets, the ignored local credential file
+and the `NIPTO_CRON_SECRET` GitHub Actions secret. The `Worker scheduler` workflow
+invokes all three workers every five minutes through `scripts/invoke_nipto_workers.py`
 on the default branch; a manual default-branch run completed successfully on
 2026-11-27. No worker secret, service account or service-role key is ever
 embedded in Flutter or committed to Git.
@@ -140,16 +143,18 @@ embedded in Flutter or committed to Git.
 ## Remaining production gates
 
 - Verify the latest commit's full CI run and test critical flows on physical Android devices.
+- Exercise the new message-request, non-image attachment, receipt, call-reconnect and staff account-state paths end to end with real accounts (and real staff sessions where required); their current static/unit coverage is not production validation.
 - Verify the new `flutter_secure_storage` adapters for Supabase sessions and PKCE verifiers on supported Android versions, including OAuth callback restoration after app restart.
 - Verify the native Flutter forms on a physical Android device: registration, login, authorization-code/PKCE exchange, no-email user provisioning, refresh, logout, account migration and recovery. The hosted-emulator E2E already covered registration, sign-in, status write and persisted status after a fresh sign-in; deep-link restoration after app restart, refresh/logout lifecycle and recovery still need physical-device validation before production cutover. See `docs/NIPTO_OIDC_DEPLOYMENT.md` for the exact sequence.
-- Firebase/Android credentials and `CRON_SECRET` are configured, and the worker
-  scheduler is active on the default branch. Rotate the service-account key
-  that was exposed in chat, then verify real FCM delivery, tap routing,
-  deep-link restoration and refresh/logout lifecycle on a physical Android
-  device. The local emulator/AVD was removed at the owner's request; use a
-  physical Android device for device-level gates. The manual cloud emulator
-  workflow covers app/backend integration on a hosted Android runtime, not
-  physical-device plugin, FCM or calling behavior.
+- Firebase/Android credentials and `CRON_SECRET` are configured. The exposed
+  service-account key was rotated and the old IAM key deleted on 2026-11-29;
+  verify real FCM delivery, tap routing, deep-link restoration and
+  refresh/logout lifecycle on a physical Android device. The worker scheduler is
+  active on the default branch and now includes the trusted media cleanup pass.
+  The local emulator/AVD was removed at the owner's request; use a physical
+  Android device for device-level gates. The manual cloud emulator workflow
+  covers app/backend integration on a hosted Android runtime, not physical-device
+  plugin, FCM or calling behavior.
 - Connect a real media scanner/processor or continue human review only; verify
   magic-byte rejection, thumbnails when present, staff overrides and cleanup
   scheduling. No synthetic verdict is acceptable.
@@ -163,7 +168,11 @@ embedded in Flutter or committed to Git.
 - Run a feedback appeal end-to-end with a real staff session and verify the 365-day retention cleanup: submitted appeals are exempt, expired rows are removed, and audit entries keep their accountability record without personal notes.
 - The latest forward SQL files applied are `20261128180000_nipto_push_message_conversation_id.sql`, `20261128190000_nipto_feedback_privacy_appeals_retention.sql`, `20261128191000_nipto_feedback_least_privilege_select.sql` and `20261128192000_nipto_feedback_appeal_status_sync.sql`. The remote migration rows preserve those file identifiers in their names while using tool-generated version numbers; response status and user notification now agree for rejected appeals.
 - Verify generated launcher and splash artwork on physical devices and different Android launchers; the official logo PNG is bundled and used by in-app branding, launcher icons and native splash.
-- Configure release signing with the owner-held keystore using `docs/RELEASE_SIGNING.md`, then complete Play Console compliance and a production AAB on an owner-controlled release machine. No production AAB has been created in this repository.
+- A release keystore was generated locally on 2026-11-29 with owner approval and
+  configured with `scripts/configure_android_release_signing.py`; the signed
+  AAB is `mobile/app/build/app/outputs/bundle/release/app-release.aab` (gitignored).
+  Complete Play Console Data safety, permission justifications and staged rollout
+  before upload. Do not commit the keystore, `key.properties` or signing passwords.
 
 Do not describe Nipto as production-ready until these gates have passed.
 

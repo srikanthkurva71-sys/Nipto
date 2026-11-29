@@ -24,6 +24,7 @@ BASE_URL = f"https://{PROJECT_REF}.supabase.co/functions/v1"
 WORKERS = {
     "push": f"{BASE_URL}/nipto-push-dispatch/worker/run",
     "privacy": f"{BASE_URL}/nipto-privacy/worker/run",
+    "media": f"{BASE_URL}/nipto-media-worker/worker/run",
 }
 
 
@@ -64,7 +65,7 @@ def build_request(worker: str, secret: str) -> urllib.request.Request:
         raise InvocationError(f"unknown worker: {worker}")
     if not secret:
         raise InvocationError("CRON_SECRET is not configured")
-    body = json.dumps({} if worker == "push" else {"limit": 5}).encode("utf-8")
+    body = json.dumps({"limit": 5} if worker == "privacy" else {}).encode("utf-8")
     return urllib.request.Request(
         WORKERS[worker],
         data=body,

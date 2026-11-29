@@ -46,17 +46,21 @@ is recorded in the staff audit trail.
 
 `private.nipto_media_cleanup(p_retention interval, p_pending_retention interval)`
 is service-role only and removes expired media records and stale pending jobs.
-There is no public HTTP route for it, and it lives in the `private` schema, so
-PostgREST cannot call it from a client. A trusted scheduler with a server-side
-database connection must invoke it:
+It lives in the `private` schema, so clients cannot call it directly. The
+forward migration `20261129150000_nipto_media_cleanup_worker.sql` exposes a
+service-role-only `public.nipto_media_cleanup_worker()` wrapper with 7-day
+clean/ready retention and 24-hour pending retention. The trusted
+`nipto-media-worker` Edge Function calls that wrapper only after an exact
+`CRON_SECRET` bearer check:
 
-~~~sql
-select private.nipto_media_cleanup(interval '30 days', interval '7 days');
+~~~text
+POST https://advmjribduqzyuwktkod.supabase.co/functions/v1/nipto-media-worker/worker/run
+Authorization: Bearer $CRON_SECRET
 ~~~
 
-Never expose this function to `anon` or `authenticated`, and never place a
-service-role key in Flutter. Scheduling is an operator task and is not yet
-configured.
+Never expose the wrapper to `anon` or `authenticated`, and never place a
+service-role key in Flutter. The `Worker scheduler` workflow invokes this route
+with the other trusted workers.
 
 ## Privacy requests
 
@@ -93,10 +97,10 @@ Feedback older than 365 days is removed unless an appeal is still submitted,
 and its audit entries are stripped of personal notes. A missing `CRON_SECRET`
 returns `503`; a wrong secret returns `401`. Store the secret only in Supabase secrets,
 the ignored local credential file and the `NIPTO_CRON_SECRET` GitHub Actions
-secret. The same `CRON_SECRET` protects the push dispatcher; no secret belongs
-in Flutter, Git, or a public cron URL. The `Worker scheduler` workflow invokes
-both workers every five minutes on the default branch; a manual run completed
-successfully on 2026-11-27.
+secret. The same `CRON_SECRET` protects the push dispatcher and media cleanup
+worker; no secret belongs in Flutter, Git, or a public cron URL. The
+`Worker scheduler` workflow invokes all three workers every five minutes on the
+default branch; manual runs completed successfully on 2026-11-27 and 2026-11-29.
 
 ## Verification checklist
 

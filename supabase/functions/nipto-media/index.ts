@@ -6,6 +6,7 @@ import {
   isOwnerPath,
   MediaValidationError,
   MIME_ALLOWLIST,
+  mimeMatchesChatMediaPath,
   normalizeBearerAuthorization,
   pendingValidationState,
   sha256Hex,
@@ -211,6 +212,15 @@ async function inspect(request: Request): Promise<Response> {
     p_path: path,
   });
   const declaredMime = typeof enqueued?.mime === "string" ? enqueued.mime : "";
+  if (
+    bucket === "chat-media" && !mimeMatchesChatMediaPath(declaredMime, path)
+  ) {
+    throw new ApiError(
+      "Declared media type does not match the object key",
+      422,
+      "mime_path_mismatch",
+    );
+  }
   const current = await rpcAsUser<Json | null>(
     authorization,
     "nipto_media_status",

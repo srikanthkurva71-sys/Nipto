@@ -12,6 +12,18 @@ export class MediaValidationError extends Error {
 
 export const MAX_OBJECT_BYTES = 209_715_200;
 
+/** Per-type chat-media bounds mirrored by the SQL upload/enqueue allowlist. */
+export const CHAT_MEDIA_MAX_BYTES: Record<string, number> = {
+  "image/jpeg": 10 * 1024 * 1024,
+  "image/png": 10 * 1024 * 1024,
+  "image/webp": 10 * 1024 * 1024,
+  "video/mp4": 25 * 1024 * 1024,
+  "audio/mpeg": 25 * 1024 * 1024,
+  "audio/mp4": 25 * 1024 * 1024,
+  "application/pdf": 25 * 1024 * 1024,
+  "text/plain": 1024 * 1024,
+};
+
 export const MIME_ALLOWLIST: Record<string, string[]> = {
   avatars: ["image/jpeg", "image/png", "image/webp"],
   "chat-media": [
@@ -21,6 +33,8 @@ export const MIME_ALLOWLIST: Record<string, string[]> = {
     "video/mp4",
     "audio/mpeg",
     "audio/mp4",
+    "application/pdf",
+    "text/plain",
   ],
   statuses: ["image/jpeg", "image/png", "image/webp", "video/mp4"],
   posts: ["image/jpeg", "image/png", "image/webp", "video/mp4"],
@@ -66,7 +80,9 @@ export function isOwnerPath(
       return parts.length === 3 && isCanonicalUuid(parts[0]) &&
         parts[1] === owner &&
         parts[2] !== undefined &&
-        /^[0-9]{10,20}\.(jpg|jpeg|png|webp)$/.test(parts[2]);
+        /^[0-9]{10,20}\.(jpg|jpeg|png|webp|mp4|mp3|m4a|pdf|txt)$/.test(
+          parts[2],
+        );
     case "statuses":
     case "posts":
       return parts.length === 2 && parts[0] === owner &&
@@ -88,6 +104,27 @@ export function assertDeclaredMime(bucket: string, mime: string): void {
   }
 }
 
+const CHAT_PATH_MIME: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  mp4: "video/mp4",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  pdf: "application/pdf",
+  txt: "text/plain",
+};
+
+/** The canonical key extension must agree with the MIME declared by storage. */
+export function mimeMatchesChatMediaPath(mime: string, path: string): boolean {
+  const parts = path.split("/");
+  const name = parts[2] ?? "";
+  const dot = name.lastIndexOf(".");
+  if (dot < 0) return false;
+  return CHAT_PATH_MIME[name.slice(dot + 1).toLowerCase()] === mime;
+}
+
 function ascii(bytes: Uint8Array, start: number, end: number): string {
   let value = "";
   for (let index = start; index < end; index += 1) {
@@ -96,19 +133,91 @@ function ascii(bytes: Uint8Array, start: number, end: number): string {
   return value;
 }
 
+function isMpegAudio(bytes: Uint8Array): boolean {
+  if (bytes.length >= 3 && ascii(bytes, 0, 3) === "ID3") return true;
+  if (bytes.length < 4 || bytes[0] !== 0xff) return false;
+  // MPEG audio frame sync: eleven set bits, no reserved version/layer/bitrate.
+  if ((bytes[1] & 0xe0) !== 0xe0) return false;
+  const version = (bytes[1] >> 3) & 0x03;
+  const layer = (bytes[1] >> 1) & 0x03;
+  const bitrate = (bytes[2] >> 4) & 0x0f;
+  return version !== 1 && layer !== 0 && bitrate !== 0 && bitrate !== 15;
+}
+
+function isM4aContainer(bytes: Uint8Array): boolean {
+  // An ISO BMFF container cannot prove the presence of an audio track, but it
+  // can reject bytes that are not an MP4-family container at all.
+  if (bytes.length < 12 || ascii(bytes, 4, 8) !== "ftyp") return false;
+  return ["M4A ", "mp41", "mp42", "isom", "iso2"].includes(
+    ascii(bytes, 8, 12),
+  );
+}
+
+function isUtf8PlainText(bytes: Uint8Array): boolean {
+  if (bytes.byteLength === 0) return false;
+  let end = Math.min(bytes.byteLength, 64 * 1024);
+  // Drop an incomplete UTF-8 sequence at the sample boundary so a valid file
+  // is not rejected just because the sample cut a multi-byte character.
+  while (end > 0) {
+    const tail = bytes[end - 1];
+    if ((tail & 0xc0) === 0x80) {
+      end -= 1;
+      continue;
+    }
+    let continuations = 0;
+    while (
+      continuations < end &&
+      (bytes[end - 1 - continuations] & 0xc0) === 0x80
+    ) continuations += 1;
+    const needed = tail >= 0xf0 ? 3 : tail >= 0xe0 ? 2 : tail >= 0xc0 ? 1 : 0;
+    if (continuations < needed) {
+      end -= continuations + 1;
+      continue;
+    }
+    break;
+  }
+  if (end === 0) return false;
+
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(
+      bytes.subarray(0, end),
+    );
+  } catch {
+    return false;
+  }
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    if (
+      (code < 0x20 && code !== 9 && code !== 10 && code !== 13) ||
+      code === 0x7f
+    ) return false;
+  }
+  return true;
+}
+
 function hasMagic(bytes: Uint8Array, mime: string): boolean {
-  if (bytes.length < 12) return false;
   switch (mime) {
     case "image/jpeg":
-      return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+      return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 &&
+        bytes[2] === 0xff;
     case "image/png":
-      return bytes[0] === 0x89 && ascii(bytes, 1, 4) === "PNG" &&
-        bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a &&
-        bytes[7] === 0x0a;
+      return bytes.length >= 8 && bytes[0] === 0x89 &&
+        ascii(bytes, 1, 4) === "PNG" && bytes[4] === 0x0d &&
+        bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
     case "image/webp":
-      return ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WEBP";
+      return bytes.length >= 12 && ascii(bytes, 0, 4) === "RIFF" &&
+        ascii(bytes, 8, 12) === "WEBP";
     case "video/mp4":
-      return ascii(bytes, 4, 8) === "ftyp";
+      return bytes.length >= 8 && ascii(bytes, 4, 8) === "ftyp";
+    case "audio/mpeg":
+      return isMpegAudio(bytes);
+    case "audio/mp4":
+      return isM4aContainer(bytes);
+    case "application/pdf":
+      return bytes.length >= 5 && ascii(bytes, 0, 5) === "%PDF-";
+    case "text/plain":
+      return isUtf8PlainText(bytes);
     default:
       return false;
   }
@@ -139,6 +248,15 @@ export async function inspectMediaBytes(
     throw new MediaValidationError(
       "media_too_large",
       "Media object is too large",
+    );
+  }
+  if (
+    bucket === "chat-media" &&
+    bytes.byteLength > (CHAT_MEDIA_MAX_BYTES[declaredMime] ?? MAX_OBJECT_BYTES)
+  ) {
+    throw new MediaValidationError(
+      "media_too_large",
+      "Chat media object is too large for its type",
     );
   }
   if (!hasMagic(bytes, declaredMime)) {

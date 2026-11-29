@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Invoke push and privacy workers
+      - name: Invoke push, privacy and media workers
         env:
           CRON_SECRET: ${{ secrets.NIPTO_CRON_SECRET }}
         run: python scripts/invoke_nipto_workers.py --all

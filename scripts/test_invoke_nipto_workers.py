@@ -40,6 +40,11 @@ class InvokeNiptoWorkersTests(unittest.TestCase):
         request = workers.build_request("privacy", "test-secret")
         self.assertEqual(request.data, b'{"limit": 5}')
 
+    def test_media_worker_uses_empty_body(self):
+        request = workers.build_request("media", "test-secret")
+        self.assertEqual(request.full_url, workers.WORKERS["media"])
+        self.assertEqual(request.data, b"{}")
+
     def test_missing_secret_is_rejected(self):
         with self.assertRaises(workers.InvocationError):
             workers.build_request("push", "")
@@ -58,20 +63,21 @@ class InvokeNiptoWorkersTests(unittest.TestCase):
     def test_main_invokes_all_workers(self):
         with (
             mock.patch.object(workers, "resolve_secret", return_value="test-secret"),
-            mock.patch.object(workers, "invoke", side_effect=[200, 200]) as invoke,
+            mock.patch.object(workers, "invoke", side_effect=[200, 200, 200]) as invoke,
             mock.patch("sys.stdout.write") as write,
         ):
             result = workers.main(["--all"])
         self.assertEqual(result, 0)
-        self.assertEqual(invoke.call_count, 2)
+        self.assertEqual(invoke.call_count, 3)
         output = "".join(call.args[0] for call in write.call_args_list)
         self.assertIn("push: HTTP 200", output)
         self.assertIn("privacy: HTTP 200", output)
+        self.assertIn("media: HTTP 200", output)
 
     def test_main_fails_when_any_worker_fails(self):
         with (
             mock.patch.object(workers, "resolve_secret", return_value="test-secret"),
-            mock.patch.object(workers, "invoke", side_effect=[200, 503]),
+            mock.patch.object(workers, "invoke", side_effect=[200, 503, 200]),
             mock.patch("sys.stdout.write"),
         ):
             result = workers.main(["--all"])

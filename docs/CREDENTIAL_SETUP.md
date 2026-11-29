@@ -107,10 +107,11 @@ push Edge Function mints short-lived OAuth tokens from it; no service-account
 key reaches Flutter.
 
 If a service-account key is ever pasted into chat, a ticket, or a log, treat it
-as compromised. Revoke that key in the Firebase console and generate a new one.
-The local helper can upload a fresh key from a file, but it cannot create or
-revoke Google Cloud keys when the Firebase Admin SDK service account lacks IAM
-API permissions.
+as compromised. On 2026-11-29 the exposed Nipto key was rotated through the IAM
+API after enabling `iam.googleapis.com` on the linked Google project: a new key
+was generated, written only to the ignored local credential file and Supabase
+secrets, the old key was deleted, and both trusted workers returned HTTP 200.
+The local helper uploads fresh keys from a file but never prints their values.
 
 ## 4. Build with push enabled
 

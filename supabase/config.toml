@@ -12,3 +12,6 @@ verify_jwt = true
 
 [functions.nipto-privacy]
 verify_jwt = false
+
+[functions.nipto-media-worker]
+verify_jwt = false
