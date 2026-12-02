@@ -4,6 +4,9 @@ import 'package:video_player/video_player.dart';
 
 import '../theme/nipto_theme.dart';
 
+typedef StaffAccountRpc =
+    Future<dynamic> Function(String function, {Map<String, dynamic>? params});
+
 class StaffConsoleScreen extends StatefulWidget {
   const StaffConsoleScreen({super.key});
 
@@ -19,21 +22,23 @@ class _StaffConsoleScreenState extends State<StaffConsoleScreen>
 
   SupabaseClient get _client => Supabase.instance.client;
 
+  Future<dynamic> _rpc(String function, {Map<String, dynamic>? params}) =>
+      _client.rpc(function, params: params);
+
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 3, vsync: this);
+    _tabs = TabController(length: 4, vsync: this);
     _access = _checkAccess();
   }
 
-  Future<bool> _checkAccess() async =>
-      await _client.rpc('staff_can_access') == true;
+  Future<bool> _checkAccess() async => await _rpc('staff_can_access') == true;
 
   Future<List<Map<String, dynamic>>> _load(
     String function,
     Map<String, dynamic> params,
   ) async {
-    final result = await _client.rpc(function, params: params);
+    final result = await _rpc(function, params: params);
     return (result as List)
         .map((row) => Map<String, dynamic>.from(row as Map))
         .toList();
@@ -112,7 +117,7 @@ class _StaffConsoleScreenState extends State<StaffConsoleScreen>
     final note = await _askNote('Internal note', 'Optional staff-only note');
     if (note == null || !mounted) return;
     await _act(
-      () => _client.rpc(
+      () => _rpc(
         'staff_review_feedback',
         params: {
           'p_feedback_id': row['id'],
@@ -134,7 +139,7 @@ class _StaffConsoleScreenState extends State<StaffConsoleScreen>
     );
     if (note == null || !mounted) return;
     await _act(
-      () => _client.rpc(
+      () => _rpc(
         'staff_review_feedback_appeal',
         params: {
           'p_feedback_id': row['id'],
@@ -149,7 +154,7 @@ class _StaffConsoleScreenState extends State<StaffConsoleScreen>
     final note = await _askNote('Review report', 'Optional resolution note');
     if (note == null || !mounted) return;
     await _act(
-      () => _client.rpc(
+      () => _rpc(
         'staff_review_report',
         params: {
           'p_report_id': row['id'],
@@ -202,7 +207,7 @@ class _StaffConsoleScreenState extends State<StaffConsoleScreen>
     );
     if (reason == null || !mounted) return;
     await _act(
-      () => _client.rpc(
+      () => _rpc(
         'staff_review_content',
         params: {
           'p_kind': row['content_type'],
@@ -483,6 +488,7 @@ class _StaffConsoleScreenState extends State<StaffConsoleScreen>
                 Tab(text: 'Feedback'),
                 Tab(text: 'Reports'),
                 Tab(text: 'Content'),
+                Tab(text: 'Accounts'),
               ],
             ),
           ),
@@ -509,6 +515,7 @@ class _StaffConsoleScreenState extends State<StaffConsoleScreen>
                     cardBuilder: _contentCard,
                     emptyText: 'No content is waiting for review.',
                   ),
+                  StaffAccountControl(rpc: _rpc),
                 ],
               ),
               if (_busy)
@@ -522,6 +529,189 @@ class _StaffConsoleScreenState extends State<StaffConsoleScreen>
           ),
         );
       },
+    );
+  }
+}
+
+class StaffAccountControl extends StatefulWidget {
+  const StaffAccountControl({super.key, required this.rpc});
+
+  final StaffAccountRpc rpc;
+
+  @override
+  State<StaffAccountControl> createState() => _StaffAccountControlState();
+}
+
+class _StaffAccountControlState extends State<StaffAccountControl> {
+  final TextEditingController _identifier = TextEditingController();
+  bool _busy = false;
+  bool _failed = false;
+  String? _message;
+  Map<String, dynamic>? _account;
+
+  @override
+  void dispose() {
+    _identifier.dispose();
+    super.dispose();
+  }
+
+  String get _identifierText => _identifier.text.trim();
+
+  Map<String, dynamic>? _firstRow(dynamic result) {
+    if (result is List && result.isNotEmpty) {
+      final first = result.first;
+      if (first is Map) return Map<String, dynamic>.from(first);
+    }
+    if (result is Map && result.isNotEmpty) {
+      return Map<String, dynamic>.from(result);
+    }
+    return null;
+  }
+
+  String _errorText(Object error) {
+    if (error is PostgrestException) return error.message;
+    final text = error.toString().trim();
+    if (text.isEmpty) return 'Staff account action failed.';
+    return text.replaceFirst('Exception: ', '');
+  }
+
+  void _show(String message, {required bool failed}) {
+    if (!mounted) return;
+    setState(() {
+      _message = message;
+      _failed = failed;
+    });
+  }
+
+  Future<void> _lookup() async {
+    if (_busy) return;
+    final identifier = _identifierText;
+    if (identifier.isEmpty) {
+      _show('Enter a Nipto ID or user ID.', failed: true);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final row = _firstRow(
+        await widget.rpc(
+          'staff_get_account_state_by_identifier',
+          params: {'p_identifier': identifier},
+        ),
+      );
+      if (row == null) {
+        _show('Account not found.', failed: true);
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _account = row;
+        _message = 'Current state: ${row['account_state'] ?? 'unknown'}.';
+        _failed = false;
+      });
+    } catch (error) {
+      _show(_errorText(error), failed: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setState(String state) async {
+    if (_busy) return;
+    final identifier = _identifierText;
+    if (identifier.isEmpty) {
+      _show('Enter a Nipto ID or user ID.', failed: true);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final row = _firstRow(
+        await widget.rpc(
+          'staff_set_account_state_by_identifier',
+          params: {'p_identifier': identifier, 'p_state': state},
+        ),
+      );
+      if (row == null) {
+        _show('Account state was not changed.', failed: true);
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _account = row;
+        _message = 'Account is now ${row['account_state'] ?? state}.';
+        _failed = false;
+      });
+    } catch (error) {
+      _show(_errorText(error), failed: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _actionButton(String label, VoidCallback callback) =>
+      OutlinedButton(onPressed: _busy ? null : callback, child: Text(label));
+
+  @override
+  Widget build(BuildContext context) {
+    final state = _account?['account_state']?.toString();
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Account controls',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('staff-account-identifier'),
+                  controller: _identifier,
+                  enabled: !_busy,
+                  decoration: const InputDecoration(
+                    labelText: 'Nipto ID or user ID',
+                    hintText: 'member_name or UUID',
+                  ),
+                  onSubmitted: (_) => _lookup(),
+                ),
+                if (state != null) ...[
+                  const SizedBox(height: 8),
+                  Chip(
+                    label: Text('current state: $state'),
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: NiptoColors.violetSoft,
+                    side: BorderSide.none,
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _actionButton('Check status', _lookup),
+                    _actionButton('Restore', () => _setState('active')),
+                    _actionButton('Suspend', () => _setState('suspended')),
+                    _actionButton('Deactivate', () => _setState('deactivated')),
+                  ],
+                ),
+                if (_message != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _message!,
+                    key: const Key('staff-account-message'),
+                    style: TextStyle(
+                      color: _failed ? Colors.red.shade700 : NiptoColors.muted,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

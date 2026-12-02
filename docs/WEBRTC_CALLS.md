@@ -54,14 +54,15 @@ Nipto will support real-time voice and video calls from direct conversations. Th
 - Direct conversation UI exposes voice/video call entry points; group conversations hide those controls. Voice call actions are also available directly on direct-chat rows and on accepted follower/following rows, and message actions open the matching conversation by ID.
 - Call service handles local media, peer connection, SDP, trickled ICE, serialized signaling, mute, camera enable/disable, camera switching, speaker/earpiece routing, ringing/connection/disconnect timeouts and cleanup. Signaling payload sizes and queued ICE candidates are bounded. Backend termination is attempted independently of realtime hang-up delivery, and local media teardown continues even if one native cleanup operation fails.
 - Incoming calls are surfaced through authenticated foreground polling in the app shell, with accept/decline UI. This does not wake a terminated or backgrounded app.
-- The Flutter call service now obtains ICE servers from the authenticated Nipto identity endpoint and refuses to start a call unless a TURN relay is configured. It no longer depends on a public third-party STUN service. TURN will remain unavailable until coturn is deployed and the matching Edge Function secrets are configured.
+- The Flutter call service now obtains ICE servers from the authenticated Nipto identity endpoint and refuses to start a call unless a TURN relay is configured. It no longer depends on a public third-party STUN service. TURN will remain unavailable until a real relay and the matching Edge Function secrets are configured.
+- A bounded reconnect phase now handles connectivity loss with ICE restart/renegotiation and shows `Reconnecting…` in the call UI. Focused state-transition tests exist; real network transitions remain unverified.
 - CI has passed static analysis and tests on the call UI integration commit, and the Android APK build completed successfully on that commit. Later small changes remain subject to their own CI runs.
 - No physical-device call test has been completed. Do not describe calling as production-ready.
 
 ## Release gates
 
-- Provision a Linux host and DNS name for Nipto's self-hosted coturn deployment in `deploy/turn/`; configure TLS certificates, firewall ports 3478/5349 and the UDP relay range 49160–49200.
-- Set matching `TURN_SHARED_SECRET`, `TURN_URLS` and `TURN_STUN_URL` in Supabase Edge Function Secrets. Never commit the secret.
+- Provision either a managed TURN credential or a Linux host and DNS name for Nipto's self-hosted coturn deployment in `deploy/turn/`; for coturn, configure TLS certificates, firewall ports 3478/5349 and the UDP relay range 49160–49200.
+- Set `TURN_URLS`, `TURN_STUN_URL` and either `TURN_USERNAME` + `TURN_CREDENTIAL` (managed provider) or `TURN_SHARED_SECRET` (self-hosted coturn) in Supabase Edge Function Secrets. Never commit the secret.
 - Verify TURN allocation and relay from at least two independent mobile networks before enabling calling for production users.
 - Verify the implemented private Realtime channel authorization and cross-user isolation with two real accounts.
 - Verify the implemented server-side `start/accept/decline/end_nipto_call` RPCs and per-hour call limits with authenticated cross-user sessions.

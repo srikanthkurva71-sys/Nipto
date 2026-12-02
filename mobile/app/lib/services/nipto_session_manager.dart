@@ -69,6 +69,14 @@ class NiptoSessionManager {
   String? get userId => _client.auth.currentUser?.id;
   bool get isSignedIn => _client.auth.currentSession != null;
 
+  /// Public URL of the hosted Nipto privacy policy page. It is served by the
+  /// same Edge Function as sign-in, so it stays reachable outside the app.
+  String? get privacyPolicyUrl {
+    final base = _baseUrl;
+    if (base == null) return null;
+    return '$base/privacy-policy';
+  }
+
   bool get hasLegacySession {
     final user = _client.auth.currentUser;
     if (user == null) return false;

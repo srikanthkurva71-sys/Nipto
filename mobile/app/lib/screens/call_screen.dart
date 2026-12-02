@@ -118,6 +118,8 @@ class _CallScreenState extends State<CallScreen> {
         return 'Connecting…';
       case NiptoCallPhase.connected:
         return 'Connected';
+      case NiptoCallPhase.reconnecting:
+        return 'Reconnecting…';
       case NiptoCallPhase.ended:
         return 'Call ended';
       case NiptoCallPhase.failed:

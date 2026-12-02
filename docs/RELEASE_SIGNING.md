@@ -1,9 +1,11 @@
 # Nipto release signing runbook
 
 This runbook is for the repository owner. It prepares reproducible Android
-release signing without committing a keystore, a password, or a production
-bundle. No APK/AAB is built by the setup step, and no AAB has been produced by
-the agent workflow. CI builds only debug APK/AAB artifacts.
+release signing without committing a keystore, a password, or a signing
+configuration. The setup step itself builds nothing; CI still builds only debug
+APK/AAB artifacts. With explicit owner approval on 2026-11-29, a local PKCS12
+keystore and a signed release AAB were produced outside Git. The AAB has not
+been uploaded to Play Console.
 
 ## 1. Create and store the keystore outside the repository
 
@@ -21,6 +23,13 @@ keytool -genkeypair -v -keystore C:\Secure\Nipto\release.jks -alias nipto -keyal
 
 Record the store password, key password and alias in the same secret store. Do
 not paste them into chat, source files, CI logs or issue comments.
+
+With owner approval, the agent generated a local PKCS12 keystore at
+`%LOCALAPPDATA%\Nipto\release\release.jks` and wrote only ACL-restricted signing
+environment values to `%LOCALAPPDATA%\Nipto\release\signing.env`. Those values
+are not printed by the setup scripts, are not in Git, and must be backed up by
+the owner. PKCS12 ignores a separate key password, so the store and key
+passwords for this keystore are intentionally identical.
 
 ## 2. Generate the Android project and apply Nipto configuration
 
@@ -80,18 +89,18 @@ configured. Do not bypass that gate.
 
 ## 5. Owner-controlled release build and upload
 
-Only after all production gates in `README.md` are satisfied, on the release
-machine with the keystore available:
+The locally configured release build was produced on 2026-11-29 with:
 
 ~~~powershell
 cd C:\Nipto\mobile\app
-C:\src\flutter\bin\flutter.bat build appbundle --release
+C:\src\flutter\bin\flutter.bat build appbundle --release --dart-define-from-file=..\..\.env.firebase.local
 ~~~
 
-Upload the resulting signed AAB through the owner's Play Console account and
-complete policy declarations, Data safety, permission justifications and staged
-rollout there. The agent workflow must not perform this step, must not create a
-production AAB locally, and must never receive the keystore or its passwords.
+The resulting `build\app\outputs\bundle\release\app-release.aab` is signed and
+gitignored. Upload it through the owner's Play Console account only after the
+remaining gates in `README.md` are satisfied, and complete policy declarations,
+Data safety, permission justifications and staged rollout there. Signing
+material must never be committed or pasted into chat or CI logs.
 
 ## 6. Rotation
 

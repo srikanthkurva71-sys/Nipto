@@ -55,6 +55,9 @@ jobs:
       - name: Test bounded Nipto OIDC token form parsing
         run: deno test supabase/functions/nipto-identity/form_body_test.ts
 
+      - name: Test Nipto public privacy policy page
+        run: deno test supabase/functions/nipto-identity/privacy_policy_test.ts
+
       - name: Check formatting of worker Edge Functions
         run: deno fmt --check supabase/functions/nipto-push-dispatch supabase/functions/nipto-media supabase/functions/nipto-privacy
 

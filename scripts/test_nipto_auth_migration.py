@@ -167,6 +167,25 @@ class NiptoAuthMigrationTests(unittest.TestCase):
         self.assertIn("grant execute on function public.nipto_oidc_check_id(text) to service_role;", self.registration_sql)
 
 
+    def test_duplicate_permissive_chat_policies_are_merged_with_identical_predicates(self):
+        migration = (ROOT / "supabase/migrations/20261202000000_nipto_merge_permissive_chat_policies.sql").read_text(encoding="utf-8")
+        for old_policy in (
+            "conversations_read_connected_members",
+            "conversations_read_members_or_invitees",
+            "conversation_members_read_connected_members",
+            "conversation_members_read_self_or_members",
+        ):
+            self.assertIn(f'drop policy if exists "{old_policy}"', migration)
+        self.assertIn('create policy "conversations_read_accessible"', migration)
+        self.assertIn('create policy "conversation_members_read_accessible"', migration)
+        self.assertIn("public.can_access_conversation_messages(id)", migration)
+        self.assertIn("public.can_access_conversation_messages(conversation_id)", migration)
+        self.assertIn("private.is_conversation_member(conversation_id)", migration)
+        self.assertIn("user_id = (select auth.uid())", migration)
+        self.assertIn("cm.user_id = (select auth.uid())", migration)
+        self.assertEqual(migration.count("for select"), 2)
+
+
 
     def test_comment_editing_is_author_scoped_and_body_only(self):
         migration = (ROOT / "supabase/migrations/20261117170000_nipto_comment_editing.sql").read_text(encoding="utf-8")

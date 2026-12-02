@@ -28,4 +28,20 @@ void main() {
     expect(find.text('Display name'), findsOneWidget);
     expect(find.text('Nipto ID'), findsOneWidget);
   });
+
+  testWidgets('sign-in screen links the hosted privacy policy', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: AuthScreen()));
+
+    // The link must exist before account creation so it is reachable without
+    // signing in. Tapping it must not throw even when no Supabase client is
+    // configured in a widget test.
+    final link = find.widgetWithText(TextButton, 'Privacy policy');
+    expect(link, findsOneWidget);
+    await tester.ensureVisible(link);
+    await tester.pump();
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Your Nipto account. Your identity.'), findsOneWidget);
+  });
 }

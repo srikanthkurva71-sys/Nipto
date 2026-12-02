@@ -538,7 +538,34 @@ class NiptoProductionReadinessTests(unittest.TestCase):
     def test_credential_check_fails_closed_on_missing_remote_secrets(self):
         self.assertIn('print("Credential check failed; release is not ready.")', self.credential_setup)
         self.assertIn("return 1", self.credential_setup)
-        self.assertIn("Credential check passed.", self.credential_setup)
+        self.assertIn('print("Credential check passed (" + mode + ").")', self.credential_setup)
+        self.assertIn("TURN_SHARED_SECRET", self.credential_setup)
+        self.assertIn("TURN_USERNAME", self.credential_setup)
+        self.assertIn("TURN_CREDENTIAL", self.credential_setup)
+        self.assertIn("has_hmac_turn_auth", self.credential_setup)
+        self.assertIn("has_static_turn_auth", self.credential_setup)
+
+    def test_identity_endpoint_supports_managed_and_shared_secret_turn(self):
+        self.assertIn('Deno.env.get("TURN_USERNAME")', self.identity_function)
+        self.assertIn('Deno.env.get("TURN_CREDENTIAL")', self.identity_function)
+        self.assertIn('credentialType: "password"', self.identity_function)
+        self.assertIn("turnAvailable", self.identity_function)
+        self.assertNotIn("openrelayprojectsecret", self.identity_function)
+
+    def test_identity_endpoint_hosts_public_privacy_policy(self):
+        self.assertIn('path.endsWith("/privacy-policy") && method === "GET"', self.identity_function)
+        self.assertIn("renderPrivacyPolicyHtml", self.identity_function)
+        privacy_source = (IDENTITY_FUNCTION.parent / "privacy_policy.ts").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "does not require an email address or phone number",
+            privacy_source,
+        )
+        self.assertIn("fourteen days", privacy_source)
+        self.assertIn("seven days", privacy_source)
+        self.assertIn("365 days", privacy_source)
+        self.assertNotIn("<script", privacy_source)
 
     def test_release_signing_scaffolding_never_builds_or_commits_secrets(self):
         self.assertIn("NIPTO_RELEASE_KEYSTORE", self.release_signing_script)
@@ -546,11 +573,18 @@ class NiptoProductionReadinessTests(unittest.TestCase):
         self.assertIn("KEY_PROPERTIES.write_text", self.release_signing_script)
         self.assertNotIn("flutter build", self.release_signing_script)
         self.assertIn("outside the repository", self.release_signing_doc)
-        self.assertIn("No APK/AAB is built", self.release_signing_doc)
+        self.assertIn("The setup step itself builds nothing", self.release_signing_doc)
+        self.assertIn("The AAB has not", self.release_signing_doc)
+        self.assertIn("been uploaded to Play Console", self.release_signing_doc)
         self.assertIn("build appbundle --release", self.release_signing_doc)
 
     def test_new_edge_functions_are_configured(self):
-        for function in ("nipto-push-dispatch", "nipto-media", "nipto-privacy"):
+        for function in (
+            "nipto-push-dispatch",
+            "nipto-media",
+            "nipto-privacy",
+            "nipto-media-worker",
+        ):
             with self.subTest(function=function):
                 self.assertIn(f"[functions.{function}]", self.config_toml)
 

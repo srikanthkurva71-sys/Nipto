@@ -29,6 +29,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Timer? _searchDebounce;
   int _searchVersion = 0;
   late Future<List<_ChatPreview>> _inbox;
+  late Future<List<_MessageRequestPreview>> _messageRequests;
+  final Set<String> _busyRequestIds = {};
 
   SupabaseClient get _client => Supabase.instance.client;
 
@@ -36,6 +38,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   void initState() {
     super.initState();
     _inbox = _loadInbox();
+    _messageRequests = _loadMessageRequests();
   }
 
   @override
@@ -43,6 +46,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<List<_MessageRequestPreview>> _loadMessageRequests() async {
+    final userId = NiptoSessionManager.instance.userId;
+    if (userId == null) return [];
+
+    final rows = await _client.rpc('list_my_message_requests');
+    return (rows as List)
+        .map(
+          (row) => _MessageRequestPreview.fromRpc(
+            Map<String, dynamic>.from(row),
+            userId,
+          ),
+        )
+        .where((request) => request.status == 'pending')
+        .toList();
   }
 
   Future<List<_ChatPreview>> _loadInbox() async {
@@ -360,6 +379,27 @@ class _ChatsScreenState extends State<ChatsScreen> {
         for (final row in inbound as List) {
           inboundStates[row['follower_id'] as String] = row['status'] as String;
         }
+        final outgoingRequests = await _client
+            .from('message_requests')
+            .select('id, recipient_id, status')
+            .eq('sender_id', myId)
+            .eq('status', 'pending')
+            .inFilter('recipient_id', ids);
+        final incomingRequests = await _client
+            .from('message_requests')
+            .select('id, sender_id, status')
+            .eq('recipient_id', myId)
+            .eq('status', 'pending')
+            .inFilter('sender_id', ids);
+        final outgoingByRecipient = <String, String>{};
+        for (final row in outgoingRequests as List) {
+          outgoingByRecipient[row['recipient_id'] as String] =
+              row['id'] as String;
+        }
+        final incomingBySender = <String, String>{};
+        for (final row in incomingRequests as List) {
+          incomingBySender[row['sender_id'] as String] = row['id'] as String;
+        }
         for (final profile in profiles) {
           final profileId = profile['id'] as String;
           profile['my_follow_state'] = states[profileId];
@@ -367,6 +407,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
           profile['chat_connected'] =
               states[profileId] == 'accepted' ||
               inboundStates[profileId] == 'accepted';
+          profile['outgoing_message_request_id'] =
+              outgoingByRecipient[profileId];
+          profile['incoming_message_request_id'] = incomingBySender[profileId];
         }
       }
       if (!mounted || version != _searchVersion) return;
@@ -490,6 +533,96 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
   }
 
+  Future<void> _sendMessageRequest(Map<String, dynamic> profile) async {
+    final targetId = profile['id'] as String?;
+    if (targetId == null) return;
+    try {
+      await _client.rpc(
+        'send_message_request',
+        params: {'p_recipient_id': targetId},
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Message request sent.')));
+      await _search(_searchController.text);
+      setState(() => _messageRequests = _loadMessageRequests());
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_messageRequestError(error))));
+    }
+  }
+
+  Future<void> _respondToMessageRequest(
+    _MessageRequestPreview request, {
+    required bool accept,
+  }) async {
+    if (_busyRequestIds.contains(request.id)) return;
+    setState(() => _busyRequestIds.add(request.id));
+    try {
+      if (accept) {
+        final conversationId = await _client.rpc(
+          'accept_message_request',
+          params: {'p_request_id': request.id},
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Message request accepted.')),
+        );
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ConversationScreen(
+              conversationId: conversationId as String,
+              title: request.displayName,
+              subtitle: '@' + request.handle,
+            ),
+          ),
+        );
+      } else {
+        await _client.rpc(
+          'decline_message_request',
+          params: {'p_request_id': request.id},
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Message request declined.')),
+        );
+      }
+      if (mounted) {
+        setState(() {
+          _inbox = _loadInbox();
+          _messageRequests = _loadMessageRequests();
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_messageRequestError(error))));
+    } finally {
+      if (mounted) setState(() => _busyRequestIds.remove(request.id));
+    }
+  }
+
+  String _messageRequestError(Object error) {
+    final text = error.toString().toLowerCase();
+    if (text.contains('already sent you a message request')) {
+      return 'This person already sent you a message request.';
+    }
+    if (text.contains('direct conversation already exists')) {
+      return 'A conversation already exists with this account.';
+    }
+    if (text.contains('no longer pending')) {
+      return 'This message request is no longer pending.';
+    }
+    if (text.contains('unavailable')) {
+      return 'This conversation is unavailable.';
+    }
+    return 'The message request could not be updated.';
+  }
+
   String _timeLabel(DateTime? value) {
     if (value == null) return '';
     final now = DateTime.now();
@@ -599,6 +732,19 @@ class _ChatsScreenState extends State<ChatsScreen> {
               )
             else ...[
               SliverToBoxAdapter(child: _buildStatusTray()),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 7),
+                sliver: SliverToBoxAdapter(
+                  child: Text(
+                    'Message requests',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                sliver: SliverToBoxAdapter(child: _buildMessageRequests()),
+              ),
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(20, 18, 20, 7),
                 sliver: SliverToBoxAdapter(
@@ -718,6 +864,92 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   Widget _buildStatusTray() => const StatusTray();
 
+  Widget _buildMessageRequests() {
+    return FutureBuilder<List<_MessageRequestPreview>>(
+      future: _messageRequests,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasError) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'Message requests could not be loaded.',
+              style: TextStyle(color: NiptoColors.muted),
+            ),
+          );
+        }
+        final requests = snapshot.data ?? [];
+        final incoming = requests.where((r) => r.isIncoming).toList();
+        if (incoming.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'No pending message requests.',
+              style: TextStyle(color: NiptoColors.muted),
+            ),
+          );
+        }
+        return Column(
+          children: incoming.map((request) {
+            final busy = _busyRequestIds.contains(request.id);
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: NiptoColors.violetSoft,
+                    child: Text(
+                      _initials(request.displayName),
+                      style: const TextStyle(color: NiptoColors.violet),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          request.displayName,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          '@${request.handle} wants to message you',
+                          style: const TextStyle(
+                            color: NiptoColors.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () =>
+                              _respondToMessageRequest(request, accept: false),
+                    child: const Text('Decline'),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () => _respondToMessageRequest(request, accept: true),
+                    child: const Text('Accept'),
+                  ),
+                ],
+              ),
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
   Widget _buildSearchResults() {
     if (_loadingSearch) {
       return const Padding(
@@ -796,6 +1028,48 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     Icons.chat_bubble_outline_rounded,
                     color: NiptoColors.violet,
                   ),
+                )
+              else if (profile['incoming_message_request_id'] is String)
+                TextButton(
+                  onPressed: () {
+                    final id = profile['incoming_message_request_id'] as String;
+                    final request = _MessageRequestPreview(
+                      id: id,
+                      senderId: profile['id'] as String,
+                      recipientId: NiptoSessionManager.instance.userId ?? '',
+                      status: 'pending',
+                      conversationId: null,
+                      createdAt: null,
+                      respondedAt: null,
+                      senderNiptoId: profile['nipto_id'] as String? ?? '',
+                      senderDisplayName:
+                          profile['display_name'] as String? ?? 'Nipto user',
+                      senderAvatarPath: profile['avatar_path'] as String?,
+                      senderIsPrivate: profile['is_private'] == true,
+                      recipientNiptoId: '',
+                      recipientDisplayName: '',
+                      isIncoming: true,
+                    );
+                    _respondToMessageRequest(request, accept: true);
+                  },
+                  child: const Text('Accept'),
+                )
+              else if (profile['outgoing_message_request_id'] is String)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    'Requested',
+                    style: TextStyle(color: NiptoColors.muted, fontSize: 12),
+                  ),
+                )
+              else
+                IconButton(
+                  tooltip: 'Request to message',
+                  onPressed: () => _sendMessageRequest(profile),
+                  icon: const Icon(
+                    Icons.mail_outline_rounded,
+                    color: NiptoColors.violet,
+                  ),
                 ),
               OutlinedButton(
                 onPressed: () => _follow(profile),
@@ -856,6 +1130,67 @@ class _ChatPreview {
   final String initials;
   final bool isDirect;
   final DateTime? updatedAt;
+}
+
+class _MessageRequestPreview {
+  const _MessageRequestPreview({
+    required this.id,
+    required this.senderId,
+    required this.recipientId,
+    required this.status,
+    required this.conversationId,
+    required this.createdAt,
+    required this.respondedAt,
+    required this.senderNiptoId,
+    required this.senderDisplayName,
+    required this.senderAvatarPath,
+    required this.senderIsPrivate,
+    required this.recipientNiptoId,
+    required this.recipientDisplayName,
+    required this.isIncoming,
+  });
+
+  final String id;
+  final String senderId;
+  final String recipientId;
+  final String status;
+  final String? conversationId;
+  final DateTime? createdAt;
+  final DateTime? respondedAt;
+  final String senderNiptoId;
+  final String senderDisplayName;
+  final String? senderAvatarPath;
+  final bool senderIsPrivate;
+  final String recipientNiptoId;
+  final String recipientDisplayName;
+  final bool isIncoming;
+
+  String get displayName =>
+      senderDisplayName.isEmpty ? 'Nipto user' : senderDisplayName;
+  String get handle => senderNiptoId.isEmpty ? 'member' : senderNiptoId;
+
+  factory _MessageRequestPreview.fromRpc(
+    Map<String, dynamic> row,
+    String userId,
+  ) {
+    final senderId = row['sender_id'] as String? ?? '';
+    return _MessageRequestPreview(
+      id: row['id'] as String? ?? '',
+      senderId: senderId,
+      recipientId: row['recipient_id'] as String? ?? '',
+      status: row['status'] as String? ?? 'pending',
+      conversationId: row['conversation_id'] as String?,
+      createdAt: DateTime.tryParse(row['created_at'] as String? ?? ''),
+      respondedAt: DateTime.tryParse(row['responded_at'] as String? ?? ''),
+      senderNiptoId: row['sender_nipto_id'] as String? ?? '',
+      senderDisplayName: row['sender_display_name'] as String? ?? 'Nipto user',
+      senderAvatarPath: row['sender_avatar_path'] as String?,
+      senderIsPrivate: row['sender_is_private'] == true,
+      recipientNiptoId: row['recipient_nipto_id'] as String? ?? '',
+      recipientDisplayName: row['recipient_display_name'] as String? ?? '',
+      isIncoming: senderId != userId,
+    );
+  }
 }
 
 class _EmptyPanel extends StatelessWidget {

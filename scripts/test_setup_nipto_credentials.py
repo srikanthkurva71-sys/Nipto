@@ -98,7 +98,45 @@ class SetupNiptoCredentialsTests(unittest.TestCase):
         ):
             result = setup.cmd_check(argparse.Namespace())
         self.assertEqual(result, 0)
-        self.assertIn("Credential check passed.", output.getvalue())
+        self.assertIn("Credential check passed (static managed TURN credential).", output.getvalue())
+
+    def test_check_exits_zero_with_shared_secret_turn_only(self):
+        keys = (
+            "CRON_SECRET",
+            "FCM_SERVICE_ACCOUNT_JSON",
+            *setup.TURN_COMMON_SECRET_KEYS,
+            *setup.TURN_HMAC_SECRET_KEYS,
+        )
+        remote = {"secrets": [{"name": key} for key in keys]}
+        output = io.StringIO()
+        with patch.object(setup, "read_env", return_value={}), patch.object(
+            setup, "GOOGLE_SERVICES", Path("unused-google-services.json")
+        ), patch.object(setup, "_run_supabase", return_value=json.dumps(remote)), redirect_stdout(
+            output
+        ):
+            result = setup.cmd_check(argparse.Namespace())
+        self.assertEqual(result, 0)
+        self.assertIn("Credential check passed (shared-secret TURN credential).", output.getvalue())
+
+    def test_check_exits_nonzero_without_turn_authentication(self):
+        keys = (
+            "CRON_SECRET",
+            "FCM_SERVICE_ACCOUNT_JSON",
+            *setup.TURN_COMMON_SECRET_KEYS,
+        )
+        remote = {"secrets": [{"name": key} for key in keys]}
+        output = io.StringIO()
+        with patch.object(setup, "read_env", return_value={}), patch.object(
+            setup, "GOOGLE_SERVICES", Path("unused-google-services.json")
+        ), patch.object(setup, "_run_supabase", return_value=json.dumps(remote)), redirect_stdout(
+            output
+        ):
+            result = setup.cmd_check(argparse.Namespace())
+        self.assertEqual(result, 1)
+        self.assertIn(
+            "Missing remote secrets: TURN_SHARED_SECRET or TURN_USERNAME+TURN_CREDENTIAL",
+            output.getvalue(),
+        )
 
     def test_service_account_validation(self):
         valid = {

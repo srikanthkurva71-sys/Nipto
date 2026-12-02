@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { argon2id, argon2Verify } from "npm:hash-wasm@4.13.0";
 import { areJwtTemporalClaimsValid, isCanonicalUuid, normalizeBearerAuthorization, isAllowedOidcScope, isValidNiptoId, isValidPassword, passwordsMatch } from "./validation.ts";
 import { FormBodyError, readUrlEncodedForm } from "./form_body.ts";
+import { renderPrivacyPolicyHtml } from "./privacy_policy.ts";
 
 type Json = Record<string, unknown>;
 
@@ -1125,6 +1126,7 @@ async function handleRoute(request: Request): Promise<Response> {
   const method = request.method;
 
   if (method === "OPTIONS") return json({ ok: true });
+  if (path.endsWith("/privacy-policy") && method === "GET") return html(renderPrivacyPolicyHtml());
   if (path.endsWith("/id/check") && method === "POST") {
     const input = await requestBody(request);
     const niptoId = String(input.nipto_id ?? "").trim().replace(/^@/, "").toLowerCase();
@@ -1154,25 +1156,44 @@ async function handleRoute(request: Request): Promise<Response> {
   if (path.endsWith("/turn-credentials") && method === "GET") {
     const userId = await authenticatedUserId(request);
     await enforceRateLimit(request, "turn-credentials:" + userId);
-    const secret = Deno.env.get("TURN_SHARED_SECRET");
     const urls = (Deno.env.get("TURN_URLS") ?? "").split(",").map((x) => x.trim())
       .filter((x) => x.startsWith("turn:") || x.startsWith("turns:"));
     const stun = Deno.env.get("TURN_STUN_URL") ?? "";
     const iceServers: Json[] = [];
-    if (stun.startsWith("stun:")) iceServers.push({ urls: stun });
+    let turnAvailable = false;
     let expiresAt: number | null = null;
-    if (secret && urls.length) {
-      expiresAt = Math.floor(Date.now() / 1000) + 3600;
-      const username = expiresAt + ":" + userId;
-      const key = await crypto.subtle.importKey(
-        "raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-1" }, false, ["sign"],
-      );
-      const signed = await crypto.subtle.sign("HMAC", key, encoder.encode(username));
-      iceServers.push({
-        urls, username, credential: base64Standard(new Uint8Array(signed)), credentialType: "password",
-      });
+    if (stun.startsWith("stun:")) iceServers.push({ urls: stun });
+    if (urls.length) {
+      const staticUsername = Deno.env.get("TURN_USERNAME") ?? "";
+      const staticCredential = Deno.env.get("TURN_CREDENTIAL") ?? "";
+      if (staticUsername && staticCredential) {
+        iceServers.push({
+          urls,
+          username: staticUsername,
+          credential: staticCredential,
+          credentialType: "password",
+        });
+        turnAvailable = true;
+      } else {
+        const secret = Deno.env.get("TURN_SHARED_SECRET");
+        if (secret) {
+          expiresAt = Math.floor(Date.now() / 1000) + 3600;
+          const username = expiresAt + ":" + userId;
+          const key = await crypto.subtle.importKey(
+            "raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-1" }, false, ["sign"],
+          );
+          const signed = await crypto.subtle.sign("HMAC", key, encoder.encode(username));
+          iceServers.push({
+            urls,
+            username,
+            credential: base64Standard(new Uint8Array(signed)),
+            credentialType: "password",
+          });
+          turnAvailable = true;
+        }
+      }
     }
-    return json({ ice_servers: iceServers, turn_available: Boolean(secret && urls.length), expires_at: expiresAt });
+    return json({ ice_servers: iceServers, turn_available: turnAvailable, expires_at: expiresAt });
   }
 
   if (path.endsWith("/recovery/start") && method === "POST") {

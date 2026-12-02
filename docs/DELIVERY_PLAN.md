@@ -27,8 +27,8 @@
 - [x] Batch conversation read-receipt updates through a membership-checked server RPC; avoid per-message client update loops.
 - [x] Private chat media and signed access.
 - [x] Add newest-first 50-message conversation loading with cursor-based older-page retrieval while retaining the live latest-message stream.
-- [ ] Complete message requests, retries, audio/video/file attachments and multi-device delivery.
-- [ ] Validate the new author-scoped message edit/delete RPCs and long-press UI in CI and a disposable staging database before marking this slice complete.
+- [x] Implement message requests, audio/video/file attachments and real receipt display; failed-send retry/idempotency and multi-device delivery remain open. Live migrations and unit/static coverage passed; multi-user end-to-end validation is still a release gate.
+- [x] Align the author-scoped edit RPC with the 15-minute RLS window and cover it with static tests. Behavioural SQL/RPC and long-press UI tests in a disposable staging database remain open.
 - [x] Implement one-to-one WebRTC voice/video calls using private authenticated signaling, short-lived TURN credential issuance, push wake-up, call lifecycle controls and guarded timeouts; see `docs/WEBRTC_CALLS.md`. TURN provisioning and two-device/network validation remain release gates.
 - [ ] Add group calling through an SFU only after one-to-one calling is stable; no production mesh fan-out.
 
@@ -40,7 +40,7 @@
 - [ ] Verify the Flutter implementation with passing CI, including analyzer, tests and Android build.
 - [x] Add server-side short-lived TURN credential issuance; the client refuses to start a call when no TURN relay is configured. Provisioning the actual TURN host, DNS, TLS and secrets is still an owner gate.
 - [x] Add push notifications and app-wide incoming-call handling when the recipient is outside the conversation screen; real-device FCM wake-up and tap routing still require validation.
-- [ ] Add audio routing/Bluetooth controls, network handoff recovery, connection timeout handling and comprehensive automated tests.
+- [x] Add bounded ICE-restart/network-handoff recovery, a reconnecting UI state and focused state-transition tests. Audio-route/Bluetooth controls and full call state-transition coverage remain open; two-device real-network validation is still required.
 - [ ] Complete two-device real-network tests before enabling calls for production users.
 
 ## Phase 3 — Status
@@ -50,7 +50,7 @@
 - [x] Add owner-only status viewer list with a minimal, server-authorized identity projection.
 - [x] Add Close Friends management from accepted connections and per-status audience selection; database visibility checks enforce the selected audience.
 - [x] Add owner-controlled status deletion with best-effort private media cleanup.
-- [ ] Add scheduled expiry cleanup job for expired status rows and media.
+- [x] Schedule trusted media-asset cleanup through `nipto-media-worker` and all three workers are live. Expiry cleanup for status rows themselves is still open.
 
 ## Phase 4 — Shorts and posts
 - [x] Image post picker, caption, visibility choice and private upload.
@@ -69,8 +69,9 @@
 - [x] Push delivery plumbing and notification deep links, including incoming-call tap routing and message taps by explicit conversation ID. Firebase credentials and the worker secret are configured; service-account rotation and physical-device verification remain operational gates.
 - [x] Role-gated staff review UI for feedback, abuse reports and pending content; backend authorization and audit logging are deployed.
 - [x] Privacy export/deletion request workflows with a secret-protected fulfillment worker. End-to-end export/deletion runs with real accounts remain an operational gate.
+- [x] Public Privacy Policy hosted by the deployed `nipto-identity` function, linked from the sign-in screen and from Settings, plus the exact Play Data safety/permission packet (`docs/PRIVACY_POLICY.md`, `docs/PLAY_CONSOLE_SUBMISSION.md`). Play Console forms and upload remain owner gates.
 - Offline, accessibility, performance and device testing, including two-device WebRTC network-transition tests.
-- App signing with the owner-held keystore (`docs/RELEASE_SIGNING.md`), Play Console policy review and a signed production AAB on an owner-controlled release machine. CI already produces only debug APK/AAB artifacts.
+- A local release keystore was generated and a signed AAB was produced with owner approval on 2026-11-29 (`docs/RELEASE_SIGNING.md`). Play Console Data safety, permission justifications and staged rollout remain owner gates; the AAB has not been uploaded. CI still produces only debug APK/AAB artifacts.
 
 ## Definition of done
 
@@ -131,7 +132,7 @@ The existing hosted Supabase project remains the target. Its Custom OIDC integra
 - [x] Replace the public third-party STUN dependency with authenticated Nipto-managed ICE configuration.
 - [x] Add short-lived HMAC TURN credential issuance from the Nipto identity Edge Function.
 - [x] Add a self-hosted coturn Docker Compose deployment template.
-- [ ] Provision the TURN host, DNS and TLS certificate; configure the same shared secret in coturn and Supabase Edge Function Secrets.
+- [ ] Provision the TURN host, DNS and TLS certificate; configure the same shared secret in coturn and Supabase Edge Function Secrets. The linked Google project has no billing account, so no relay VM could be created from this environment.
 - [ ] Verify UDP and TCP/TLS relay across independent mobile networks and complete two-device call tests.
 
 
